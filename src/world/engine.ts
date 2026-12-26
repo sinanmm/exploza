@@ -67,14 +67,14 @@ export class World {
     w.plane = buildPlane(lite ? 2048 : 4096); await breathe(); w.air = new Air(w.plane, u); w.plane.group.add(w.air.group); w.deck = w.clouds();
     const k = w.key, m = lite ? 1024 : 2048; k.castShadow = true; k.shadow.mapSize.set(m, m); k.shadow.camera = new T.OrthographicCamera(-23, 23, 23, -23, 1, 120); k.shadow.normalBias = 0.05; k.shadow.bias = -0.0004; k.shadow.radius = 2.5;
     w.mirror = new T.WebGLRenderTarget(2, 2, { type: T.HalfFloatType }); w.land.add(w.sky.dome, w.deck, w.puffs.mesh); w.scene.add(w.land, w.plane.group, k, k.target, w.fill); w.passes(); w.view = 'seat'; w.size(width, height);
-    await ease(w.bake('seat')); await breathe(); w.light('seat'); await w.compile(); w.draw(0, true); await breathe(); w.gauge(width, height); w.open.add('seat'); return w;
+    await ease(w.bake('seat')); await breathe(); w.light('seat'); await w.compile(); w.sound(); w.draw(0, true); await breathe(); w.gauge(width, height); w.open.add('seat'); return w;
   }
   /** Build the land and the city, then get every other view ready, a little at a time. */
   async grow() {
     const u = this.u, lite = this.lite, land = await ease(Land.load(await this.file)); if (this.over) return; const plan = await ease(planCity(land)), city = await ease(buildCity(land, plan, u, lite)); await breathe(); if (this.over) return;
     const clip = new Clipmap(land, u, splats(this.gl, lite ? 256 : 512), plan, lite ? 56 : 80, 8, lite), river = water(u, this.mirror.texture); clip.group.visible = city.visible = river.visible = false; await breathe();
-    this.land.add(clip.group, city, river); Object.assign(this, { heights: land, clip, city, river }); await this.compile();
-    for (const v of ['hero', 'flight', 'rooms', 'city', 'depart', 'harbour', 'board'] as View[]) { if (!import.meta.env.DEV && ['city', 'depart', 'harbour'].includes(v)) continue; if (this.over) return; await ease(this.bake(v)); await breathe(); if (this.over) return; if (v === 'hero') { this.lit = ''; this.light(this.view); } if (v === 'board') await this.compile(true); this.probe(v); this.open.add(v); await breathe(); }
+    this.land.add(clip.group, city, river); Object.assign(this, { heights: land, clip, city, river }); await this.compile(); if (this.over) return; this.sound();
+    for (const v of ['hero', 'flight', 'rooms', 'city', 'depart', 'harbour', 'board'] as View[]) { if (!import.meta.env.DEV && ['city', 'depart', 'harbour'].includes(v)) continue; if (this.over) return; await ease(this.bake(v)); await breathe(); if (this.over) return; if (v === 'hero') { this.lit = ''; this.light(this.view); } if (v === 'board') { await this.compile(true); if (this.over) return; this.sound(); } this.probe(v); this.open.add(v); await breathe(); }
   }
   /** Stop for good and give the memory back. */
   end() { this.over = true; this.open.clear(); this.gl.setAnimationLoop(null); this.gl.dispose(); this.gl.forceContextLoss(); }
@@ -84,13 +84,19 @@ export class World {
     const g = this.gl; if (cut) { const p = this.plane.draw.visible; this.plane.draw.visible = true; g.clippingPlanes = [new T.Plane(new T.Vector3(1, 0, 0), 0)]; const job = g.compileAsync(this.plane.group, this.cam, this.scene); g.clippingPlanes = []; this.plane.draw.visible = p; await job; return; }
     await Promise.all([g.compileAsync(this.scene, this.cam), ...[...Object.values(this.pass), this.puffs.pass].map((m) => g.compileAsync(m, this.quad))]);
   }
+  /** Every shader must have been accepted by this device's graphics driver. A refused one draws nothing and says nothing. */
+  private sound() { const x = this.gl.getContext(); for (const p of this.gl.info.programs ?? []) { const q = (p as unknown as { program: WebGLProgram }).program; if (q && !x.isContextLost() && !x.getProgramParameter(q, x.LINK_STATUS)) throw new Error('shader refused: ' + (x.getProgramInfoLog(q) || p.name).slice(0, 120)); } }
   /** Draw a few pixels of a view that is not on screen, so its textures and shapes are already on the graphics chip when it appears. */
   private probe(v: View) { const old = this.view; this.view = v; this.draw(0, true); this.view = old; }
-  /** Time a few full pictures and choose a sharpness this device can keep up with. Sets `scale` to 0 if none will do. */
+  /** Milliseconds one picture took when it was timed, and what was wrong with it, if anything. */
+  ms = 0; fault = '';
+  /** Time a few full pictures and choose a sharpness this device can keep up with. Sets `scale` to 0 if none will do. A phone has films to fall back on, so it must be sure of a smooth picture. */
   private gauge(w: number, h: number) {
     const top = Math.min(devicePixelRatio, this.lite ? TOP.lite : TOP.full), x = this.gl.getContext(), px = new Uint8Array(4); this.scale = 1 / top; this.size(w, h); let best = 1e9; const t0 = performance.now();
     for (let i = 0; i < 14 && (i < 3 || performance.now() - t0 < 260); i++) { const t = performance.now(); this.draw(0); x.readPixels(0, 0, 1, 1, x.RGBA, x.UNSIGNED_BYTE, px); if (i) best = Math.min(best, performance.now() - t); }
-    this.scale = best > 70 ? 0 : this.lite ? clamp(Math.sqrt(9 / best) / top, 0.8 / top, 1) : 1; if (this.scale) this.size(w, h);
+    // The picture must also look like one: solid, and neither black nor blank.
+    let sum = 0, solid = true; for (const [a, b] of [[0.5, 0.5], [0.3, 0.35], [0.7, 0.35], [0.4, 0.7], [0.6, 0.8]]) { x.readPixels(Math.floor(this.w * a), Math.floor(this.h * b), 1, 1, x.RGBA, x.UNSIGNED_BYTE, px); sum += px[0] + px[1] + px[2]; solid &&= px[3] > 250; } const mean = sum / 15; if (!solid || mean < 8 || mean > 250) this.fault = `the 3D came out wrong (${solid ? mean.toFixed(0) : 'see-through'})`;
+    this.ms = best; this.scale = this.fault || best > (this.lite ? 24 : 70) ? 0 : this.lite ? clamp(Math.sqrt(9 / best) / top, 0.8 / top, 1) : 1; if (this.scale) this.size(w, h);
   }
   private clouds() {
     const g = new T.Group(); [[620, 5200, 0.1], [860, 7600, 0.34], [1080, 4300, 0.71]].forEach(([y, s, o], i) => {
@@ -196,8 +202,9 @@ export class World {
    * the size empties the canvas. Returns true when even the lowest setting is too slow to be worth showing.
    */
   tune(ms: number, w: number, h: number) {
+    // While the city is still being built some of each gap is the builder's, so more is allowed then.
     if (this.rest > 0) { this.rest -= Math.max(1, ms / 40); return false; } this.slow.push(ms); const n = this.slow.length; if (n < 5 || (n < 45 && this.slow.reduce((a, b) => a + b, 0) < 1400)) return false; const m = this.slow.sort((a, b) => a - b)[n >> 1]; this.slow = [];
-    const low = this.lite ? 0.8 / Math.min(devicePixelRatio, TOP.lite) : 0.5, bad = this.lite ? 42 : 75; this.poor = m > (this.scale > low ? 180 : bad) ? this.poor + 1 : 0; if (this.poor > 1) return true;
+    const low = this.lite ? 0.8 / Math.min(devicePixelRatio, TOP.lite) : 0.5, bad = this.lite ? 38 : 75; this.poor = m > (this.scale > low ? 180 : this.open.has('board') ? bad : bad * 2) ? this.poor + 1 : 0; if (this.poor > 1) return true;
     // A phone saving power shows 30 pictures a second however little there is to draw. Then sharpness is not the problem, so give it back.
     if (this.was && !this.fixed && m > 26 && m < 36 && this.was < 36 && m > this.was * 0.93 && this.scale <= low + 0.01) { this.fixed = true; this.scale = Math.min(1, this.scale * 1.5); this.size(w, h); this.calm(); return false; }
     if (m > (this.lite ? 22 : 26) && this.scale > low && !this.fixed) { this.was ||= m; this.scale = Math.max(low, this.scale * (m > 60 ? 0.5 : 0.8)); this.size(w, h); this.calm(); } return false;

@@ -8,7 +8,7 @@ export const landing = () => (still ? 0 : $('#top').getBoundingClientRect().top 
 
 /** On an upright screen the aircraft would fly behind the search card, so the skyline is raised until it sits between the text and the card. On a phone held sideways it is lowered, clear of the header. */
 let lift = 0;
-function clear() { const v = $('.hero .view'), b = v.getBoundingClientRect(); lift = b.width / b.height < 0.8 ? Math.min(0.18, Math.max(0, 0.506 - ($('.lede').getBoundingClientRect().bottom + $('.finder').getBoundingClientRect().top - 2 * b.top) / 2 / b.height)) : b.height < 480 ? -0.06 : 0; v.style.setProperty('--lift', lift.toFixed(4)); if (world) world.hero.lift = lift; }
+function clear() { const v = $('.hero .view'), b = v.getBoundingClientRect(); lift = b.width / b.height < 0.8 ? Math.min(0.18, Math.max(0, 0.506 - ($('.hero-text').getBoundingClientRect().bottom + $('.finder').getBoundingClientRect().top - 2 * b.top) / 2 / b.height)) : b.height < 480 ? -0.06 : 0; v.style.setProperty('--lift', lift.toFixed(4)); if (world) world.hero.lift = lift; }
 
 /**
  * The opening. A cabin window with its shade down; the shade lifts by itself. Then scrolling draws the logo on the glass,
@@ -19,13 +19,15 @@ export function arrive() {
   const glass = $('.pane'), shell = $('.shell'), shade = $('.shade'), shut = $('.shut'), cabin = $('.cabin'), cue = $('.cue'), view = $('.hero .view'), mark = $('.brand [data-art=mark]');
   glass.innerHTML = `<i class="veil"></i><svg viewBox="0 0 886 836"><defs><mask id="wipe" maskUnits="userSpaceOnUse" x="0" y="-100" width="886" height="836"><path class="w" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1" fill="none" stroke="#fff" stroke-width="190" d="M668 410A248 256 0 1 1 676 218"/></mask></defs>
     <g class="em"><g mask="url(#wipe)"><path fill="#bbf725" d="${E_RING}"/></g><path class="p" fill="#f9f9f9" d="${PLANE}"/></g><g class="ls" fill="#f9f9f9">${LETTER_PATHS.map((d) => `<path d="${d}"/>`).join('')}</g></svg>`;
-  const q = gsap.utils.selector(glass), hero = gsap.utils.toArray<HTMLElement>('.hero-text h1 .ln, .lede, .finder'), svg = glass.querySelector('svg')!, blur = lite ? {} : { filter: 'blur(16px)' }, sharp = lite ? {} : { filter: 'blur(0px)' }, nav = $('.nav'), s = { mist: 0, push: 0, open: 0, turn: 0 };
+  const q = gsap.utils.selector(glass), hero = gsap.utils.toArray<HTMLElement>('.hero-text h1 .ln, .lede, .finder'), svg = glass.querySelector('svg')!, blur = lite ? {} : { filter: 'blur(16px)' }, sharp = lite ? {} : { filter: 'blur(0px)' }, nav = $('.nav'), far = $('.far'), haze = $('.mist'), s = { mist: 0, push: 0, open: 0, turn: 0 };
   const SWAP = 8.3; let tl: gsap.core.Timeline, run = 1, size = '', rise: gsap.core.Timeline | null = null;
 
   const measure = () => `${cabin.offsetWidth} ${shell.offsetHeight} ${shell.offsetTop} ${view.offsetHeight} ${landing()}`;
   /** Tell the 3D view where the window is, so that it draws only what shows through it. */
   const aim = () => {
-    show(view, tl.time() < SWAP ? 'seat' : 'hero'); if (!world) return; world.hero.lift = lift; world.mist = s.mist; world.seat.push = s.push; world.seat.turn = s.turn; world.hero.open = s.open;
+    show(view, tl.time() < SWAP ? 'seat' : 'hero');
+    // Without the live 3D, a film or picture is moved and misted here instead.
+    if (!world) { haze.style.opacity = s.mist.toFixed(3); far.style.transform = s.open < 1 ? `scale(${(1.14 - 0.14 * s.open).toFixed(4)})` : ''; return; } if (haze.style.opacity) haze.style.opacity = far.style.transform = ''; world.hero.lift = lift; world.mist = s.mist; world.seat.push = s.push; world.seat.turn = s.turn; world.hero.open = s.open;
     const W = view.offsetWidth, H = view.offsetHeight, k = (+gsap.getProperty(shell, 'scaleX') || 1) * shell.offsetHeight * 1.04, w = (0.3178 * k) / W, h = (0.4378 * k) / H, y = 1 - shell.offsetTop / H, x0 = Math.max(0, 0.5 - w / 2), x1 = Math.min(1, 0.5 + w / 2), y0 = Math.max(0, y - h / 2), y1 = Math.min(1, y + h / 2);
     world.seat.lift = y - 0.5; world.gap = x1 - x0 < 1 || y1 - y0 < 1 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
   };

@@ -1,10 +1,10 @@
 import gsap from 'gsap';
 import { contact, phases } from '../config';
-import { lite, ready, still, world } from '../world/host';
+import { lite, ready, saving, still, world } from '../world/host';
 import { landing } from './arrive';
 
 const $ = <E extends HTMLElement>(s: string, r: ParentNode = document) => r.querySelector<E>(s)!, $$ = <E extends HTMLElement>(s: string, r: ParentNode = document) => [...r.querySelectorAll<E>(s)];
-const narrow = matchMedia('(max-width: 62rem)'), playing = new Map<HTMLVideoElement, boolean>(), saving = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+const narrow = matchMedia('(max-width: 62rem)'), playing = new Map<HTMLVideoElement, boolean>();
 /** Play a film only while it can be seen. On phones just one phase plays at a time, and never when the visitor is saving data. */
 const roll = (v: HTMLVideoElement) => { const p = v.closest('.panel'); if (playing.get(v) && !still && !saving && (!lite || !p || p.classList.contains('on'))) { if (!v.src) v.src = v.dataset.src!; v.play().catch(() => {}); } else if (!v.paused) v.pause(); };
 export function openPhase(id: number) { for (const p of $$('.panel')) { const on = +p.dataset.phase! === id; p.classList.toggle('on', on); $('button', p).setAttribute('aria-expanded', String(on)); roll($<HTMLVideoElement>('video', p)); } }
@@ -17,7 +17,7 @@ function tapPhase(p: HTMLElement) {
 }
 
 export function page() {
-  const films = new IntersectionObserver((l) => { for (const e of l) { playing.set(e.target as HTMLVideoElement, e.isIntersecting && e.intersectionRatio >= (lite ? 0.45 : 0)); roll(e.target as HTMLVideoElement); } }, lite ? { threshold: [0, 0.45] } : { rootMargin: '120px' }); for (const v of $$<HTMLVideoElement>('video')) films.observe(v);
+  const films = new IntersectionObserver((l) => { for (const e of l) { playing.set(e.target as HTMLVideoElement, e.isIntersecting && e.intersectionRatio >= (lite ? 0.45 : 0)); roll(e.target as HTMLVideoElement); } }, lite ? { threshold: [0, 0.45] } : { rootMargin: '120px' }); for (const v of $$<HTMLVideoElement>('video:not([data-film])')) films.observe(v); // The films of the 3D views are run by the host.
 
   for (const p of $$('.panel')) { const id = +p.dataset.phase!; $('button', p).onclick = () => tapPhase(p); if (matchMedia('(hover: hover) and (min-width: 62rem)').matches) { let t = 0; p.onmouseenter = () => { t = window.setTimeout(() => openPhase(id), 160); }; p.onmouseleave = () => clearTimeout(t); } }
 
@@ -63,6 +63,8 @@ export function page() {
   const studio = $('.studio'), beam = $('.beam'); let grab = false, px = 0, py = 0;
   studio.addEventListener('pointerdown', (e) => { grab = true; px = e.clientX; py = e.clientY; }); addEventListener('pointerup', () => { grab = false; }); addEventListener('pointercancel', () => { grab = false; });
   addEventListener('pointermove', (e) => { if (!grab || !world) return; const b = world.board; gsap.to(b, { yaw: b.yaw + (e.clientX - px) * 0.012, pitch: Math.max(-0.5, Math.min(0.9, b.pitch + (e.clientY - py) * 0.006)), duration: 0.5, ease: 'power2.out', overwrite: 'auto' }); px = e.clientX; py = e.clientY; });
+  // The phone asked for no animations, or for less data. That is respected, but the visitor can still choose to see them.
+  const motion = $('.motion'); motion.hidden = !(still || saving); motion.onclick = () => { try { localStorage.setItem('motion', 'on'); } catch { /* storage is off: the address carries it */ } location.href = location.pathname + '?play'; };
   if (still) { ready.then((w) => { if (w) w.board.beam = -0.2; }); return; }
 
   hero.addEventListener('pointermove', (e) => { if (world && e.pointerType === 'mouse') gsap.to(world.hero, { px: (e.clientX / innerWidth) * 2 - 1, py: (e.clientY / innerHeight) * 2 - 1, duration: 1.6, ease: 'power2.out', overwrite: 'auto' }); });
@@ -74,6 +76,6 @@ export function page() {
   const side = narrow.matches ? {} : { x: 60, y: 0 };
   rise('.phases .head > *'); rise('.panel', side, narrow.matches); rise('.days .head > *'); rise('.strip li', { x: 90, y: 0 }, false); rise('.main li'); rise('.ideal > *'); rise('.desk-text > *'); rise('.enquiry > *');
   gsap.set('.meet .en', { x: '-60vw', opacity: 0 }); gsap.set('.meet .zh', { x: '60vw', opacity: 0 }); when($('.meet'), () => gsap.to('.meet > *', { x: 0, opacity: 1, duration: 1.1, ease: 'expo.out' }));
-  when(studio, () => { const b = { v: 1.12 }; const set = () => { if (world) world.board.beam = b.v; beam.style.transform = `translateX(${(b.v * studio.clientWidth).toFixed(1)}px)`; }; set(); if (world) gsap.to(world.board, { yaw: '+=0.5', duration: 4.6, ease: 'power2.out' }); gsap.timeline().to(beam, { opacity: 1, duration: 0.3 }, 0.7).to(b, { v: -0.15, duration: 1.9, ease: 'power2.inOut', onUpdate: set }, 0.75).to(beam, { opacity: 0, duration: 0.4 }, 2.4); }, '-45%');
+  when(studio, () => { const b = { v: 1.12 }; const set = () => { if (world) world.board.beam = b.v; beam.style.transform = `translateX(${(b.v * studio.clientWidth).toFixed(1)}px)`; }; set(); if (!world) gsap.from('.studio picture, .studio img', { x: -70, rotation: -3, duration: 2.4, ease: 'power2.out', clearProps: 'transform' }); if (world) gsap.to(world.board, { yaw: '+=0.5', duration: 4.6, ease: 'power2.out' }); gsap.timeline().to(beam, { opacity: 1, duration: 0.3 }, 0.7).to(b, { v: -0.15, duration: 1.9, ease: 'power2.inOut', onUpdate: set }, 0.75).to(beam, { opacity: 0, duration: 0.4 }, 2.4); }, '-45%');
   const ticket = $('.ticket'); if (matchMedia('(hover: hover)').matches) { ticket.onpointermove = (e) => { const r = ticket.getBoundingClientRect(); ticket.style.setProperty('--ry', `${(((e.clientX - r.left) / r.width) * 2 - 1) * 3.5}deg`); ticket.style.setProperty('--rx', `${(1 - ((e.clientY - r.top) / r.height) * 2) * 3}deg`); }; ticket.onpointerleave = () => { ticket.style.setProperty('--ry', '0deg'); ticket.style.setProperty('--rx', '0deg'); }; }
 }

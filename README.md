@@ -30,17 +30,12 @@ The page starts at a cabin window with its shade down. The shade lifts by itself
 
 ### On phones
 
-- The window seat is built first; the land and the city follow in small steps, and a section shows its still picture until its 3D view is ready.
-- The first few pictures are timed while the shade is still down, and the sharpness is chosen to suit the phone. If it slows down later the sharpness drops, and as a last resort the still pictures take over. Phones with 2 GB of memory or less, or with data saving on, get the pictures from the start.
-- Upright screens have their own stills: `seat-p`, `hero-p` and `rooms-p` in `public/media`. `hero-p` has extra water below, because the skyline is raised to keep the aircraft clear of the search card.
+- **Live 3D or films.** The first few pictures are timed while the shade is still down. A phone that can draw them smoothly gets the live 3D, at a sharpness that suits it. Any other phone plays short films of the same views (`film-seat`, `film-hero` and `film-flight` in `public/media`), so every phone sees the scenes move. A phone also changes to the films if the 3D slows down later, fails to load or comes out wrong.
+- **Animations turned off.** A phone set to reduce or remove animations starts at the skyline, and one set to save data shows still pictures. Both get a "Play the animations" button, and the choice is remembered.
+- **If the page's script cannot start**, the window is taken away after a moment and the rest of the page shows as normal.
+- **Finding out what a phone does:** add `?check` to the address. It lists on screen what is shown and why; nothing is sent anywhere. `?film` insists on the films.
+- Upright screens have their own stills: `seat-p`, `hero-p` and `rooms-p` in `public/media`. `hero-p` has extra water below, because the skyline is raised to keep the aircraft clear of the search card. The films are framed the same way. They are recordings of the 3D, so record them again if the aircraft or the city changes. Phones held sideways keep the still pictures when they have no live 3D.
 - Sizes in the opening use `svh` and `lvh`, so the address bar sliding away moves nothing.
-
-The window is a Blender model. To rebuild it (needs Python with `bpy` and Pillow):
-
-```bash
-python scripts/render-cabin.py cabin 2700 32 open closed shade
-python scripts/cut-cabin.py cabin public/media
-```
 
 ## The 3D world
 
@@ -57,7 +52,7 @@ One scene in `src/world/`, drawn live and moved between the sections of the page
 | Interior-mapped windows | `city.ts` |
 | Wingtip vortices, vapour cone, shock diamonds | `plane.ts` |
 
-Without a graphics chip, or on one too slow for the scene, the page shows stills in place of the 3D views, the cabin window included. With reduced motion switched on, the opening and the flight are skipped.
+On a computer without a graphics chip, or with one too slow for the scene, the page shows stills in place of the 3D views, the cabin window included. With reduced motion switched on, the opening and the flight are skipped.
 
 ## Credits
 

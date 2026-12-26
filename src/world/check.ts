@@ -1,0 +1,7 @@
+/** `?check` in the address: says on screen what this device can do and why. Nothing is sent anywhere. */
+export function check(state: () => Record<string, unknown>) {
+  const n = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean; effectiveType?: string } }, box = document.createElement('pre'); let chip = 'no 3D support';
+  const g = document.createElement('canvas').getContext('webgl2'); if (g) { const x = g.getExtension('WEBGL_debug_renderer_info'); chip = String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER)); g.getExtension('WEBGL_lose_context')?.loseContext(); }
+  box.style.cssText = 'position:fixed;z-index:99;inset:auto 0 0;margin:0;padding:1rem 1.1rem calc(1rem + env(safe-area-inset-bottom));background:#000d;color:#fff;font:600 13px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;pointer-events:none'; document.body.append(box);
+  const say = () => { box.textContent = Object.entries({ ...state(), 'graphics chip': chip, 'animations off in settings': matchMedia('(prefers-reduced-motion: reduce)').matches, 'data saver': !!n.connection?.saveData, memory: n.deviceMemory ? n.deviceMemory + ' GB' : 'not told', screen: `${innerWidth} x ${innerHeight} at ${devicePixelRatio.toFixed(2)}`, network: n.connection?.effectiveType ?? 'not told', browser: n.userAgent.replace(/^Mozilla\/5\.0 /, '') }).map(([k, v]) => `${k}: ${v}`).join('\n'); }; say(); setInterval(say, 500);
+}
