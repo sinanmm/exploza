@@ -29,7 +29,7 @@ export const show = (el: HTMLElement, v: View) => { if (el.dataset.view === v) r
 export const ready: Promise<World | null> = (async () => {
   if (q.has('flat') || (!force && !chip())) return null;
   try {
-    const { World } = await import('./engine'), w = await World.create(import.meta.env.BASE_URL, lite, innerWidth, innerHeight); if (!w.scale) { if (!force) { w.end(); return null; } w.scale = 0.5; } world = w; document.documentElement.classList.add('three');
+    const { World } = await import('./engine'), w = await World.create(import.meta.env.BASE_URL, lite, innerWidth, innerHeight); if (!w.scale) { if (!force) { w.end(); return null; } w.scale = 0.5; } world = w;
     w.canvas.addEventListener('webglcontextlost', drop);
     const io = new IntersectionObserver((l) => { for (const e of l) share.set(e.target as HTMLElement, e.isIntersecting ? e.intersectionRect.height : 0); choose(); }, { threshold: [0, 0.1, 0.25, 0.5, 0.75, 1] }); for (const v of views) io.observe(v);
     let ro = 0; addEventListener('resize', () => { clearTimeout(ro); ro = window.setTimeout(fit, 120); }); document.addEventListener('visibilitychange', () => w.calm());
@@ -43,7 +43,7 @@ export const ready: Promise<World | null> = (async () => {
       if (!still && world.tune(dt, at.clientWidth, at.clientHeight) && !force && world.view !== 'flight') { drop(); return; }
       world.render(Math.min(0.05, dt / 1000)); at.classList.add('live');
     });
-    w.grow().catch((e) => { console.warn('The ground is off:', e); });
+    w.grow().then(() => { if (world) document.documentElement.classList.add('three'); }, (e) => { console.warn('The ground is off:', e); drop(); }); // The studio's picture gives way only once its 3D view is there.
     if (import.meta.env.DEV) Object.assign(window, { world }); return world;
   } catch (e) { console.warn('3D view is off:', e); return null; }
 })();
