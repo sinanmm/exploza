@@ -1,4 +1,4 @@
-import { rng } from '../art/util';
+import { rng, type Job } from '../art/util';
 
 /**
  * Wave function collapse. Every cell starts as every tile at once; the least certain cell is
@@ -17,7 +17,7 @@ const ok = (a: string, b: string) => fit.has(a + b) || fit.has(b + a);
 const N = TILES.length, DIR = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 const allow = DIR.map((_, d) => TILES.map((a) => TILES.reduce((m, b, j) => m | (ok(a.e[d], b.e[(d + 2) % 4]) ? 1 << j : 0), 0)));
 
-export function collapse(W: number, H: number, seed: number, open: (x: number, y: number) => boolean, bias: (kind: number, x: number, y: number) => number) {
+export function* collapse(W: number, H: number, seed: number, open: (x: number, y: number) => boolean, bias: (kind: number, x: number, y: number) => number): Job<{ plan: Tile[]; attempt: number }> {
   const r = rng(seed), ALL = (1 << (N - 1)) - 1, V = 1 << (N - 1);
   const bits = (v: number) => { let n = 0; while (v) { v &= v - 1; n++; } return n; };
   for (let attempt = 0; attempt < 40; attempt++) {
@@ -35,6 +35,7 @@ export function collapse(W: number, H: number, seed: number, open: (x: number, y
     };
     for (let i = 0; i < s.length; i++) if (s[i] === V) stack.push(i); spread();
     while (!bad) {
+      yield;
       let best = -1, low = 1e9; for (let i = 0; i < s.length; i++) { const n = bits(s[i]); if (n > 1) { const q = n + r() * 0.9; if (q < low) { low = q; best = i; } } }
       if (best < 0) return { plan: Array.from(s, (v) => TILES[31 - Math.clz32(v)]), attempt };
       const x = best % W, y = (best / W) | 0; let sum = 0; const w = TILES.map((t, k) => (s[best] & (1 << k) ? t.w * bias(t.kind, x, y) : 0)); for (const v of w) sum += v;

@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { lerp, rng } from '../art/util';
+import { lerp, rng, type Job } from '../art/util';
 import { COMMON } from './glsl';
 import { LOW, MID, PARK, ROAD, TALL, VOID, collapse } from './wfc';
 import type { Land } from './terrain';
@@ -9,11 +9,12 @@ const W = 50, H = 60, C = 64, X0 = (-W * C) / 2, Z0 = -1980;
 export const TOWER = new T.Vector3(470, 8, 95);
 
 /** Plan the streets with wave function collapse, then stand buildings on the plots. */
-export function planCity(land: Land) {
+export type Plan = { map: T.DataTexture; rect: T.Vector4; box: number[][]; oct: number[][]; trees: number[][] };
+export function* planCity(land: Land): Job<Plan> {
   const cx = (x: number) => X0 + (x + 0.5) * C, cz = (y: number) => Z0 + (y + 0.5) * C;
   const open = (x: number, y: number) => { const X = cx(x), Z = cz(y); for (const [a, b] of [[-32, -32], [32, -32], [-32, 32], [32, 32]]) { const h = land.height(X + a * 1.15, Z + b * 1.15); if (h < 6 || h > 34) return false; } return Math.hypot(X - TOWER.x, Z - TOWER.z) > 105; };
   const core = (x: number, y: number) => Math.exp(-((cx(x) - 120) ** 2) / 520000 - ((cz(y) + 520) ** 2) / 420000) + 0.55 * Math.exp(-((cx(x) + 900) ** 2) / 160000 - ((cz(y) + 250) ** 2) / 90000);
-  const { plan } = collapse(W, H, 11, open, (k, x, y) => { const c = core(x, y); return k === TALL ? 0.05 + 2.6 * c : k === LOW ? Math.max(0.05, 1.1 - 1.6 * c) : k === MID ? 0.9 : k === PARK ? 0.8 : k === VOID ? 0 : 1; });
+  const { plan } = yield* collapse(W, H, 11, open, (k, x, y) => { const c = core(x, y); return k === TALL ? 0.05 + 2.6 * c : k === LOW ? Math.max(0.05, 1.1 - 1.6 * c) : k === MID ? 0.9 : k === PARK ? 0.8 : k === VOID ? 0 : 1; });
   const px = new Uint8Array(W * H * 4); plan.forEach((t, i) => { px[i * 4] = t.kind; px[i * 4 + 1] = t.mask; px[i * 4 + 3] = 255; });
   const map = new T.DataTexture(px, W, H); map.magFilter = map.minFilter = T.NearestFilter; map.needsUpdate = true;
 
@@ -34,7 +35,7 @@ export function planCity(land: Land) {
     else if (t.kind === ROAD && t.mask !== 15) for (let j = 0; j < 4; j++) if (r() > 0.35) { const o = (j / 4 - 0.375) * C, e = r() > 0.5 ? 18 : -18; trees.push(t.mask & 5 ? [X + e, g, Z + o, lerp(3.5, 6, r())] : [X + o, g, Z + e, lerp(3.5, 6, r())]); }
   });
   // Trees along both river banks.
-  for (let x = -3200; x < 3200; x += 13) { let z = -400; while (z < 1400 && land.height(x, z) > 2) z += 6; let q = z; while (q < 2200 && land.height(x, q) < 2) q += 6; for (const e of [z - 26, q + 26]) if (r() > 0.25 && Math.hypot(x - TOWER.x, e - TOWER.z) > 60) trees.push([x + r() * 8, land.height(x, e) - 1, e + (r() - 0.5) * 16, lerp(5, 10, r())]); }
+  yield; for (let x = -3200; x < 3200; x += 13) { if (x % 8 === 0) yield; let z = -400; while (z < 1400 && land.height(x, z) > 2) z += 6; let q = z; while (q < 2200 && land.height(x, q) < 2) q += 6; for (const e of [z - 26, q + 26]) if (r() > 0.25 && Math.hypot(x - TOWER.x, e - TOWER.z) > 60) trees.push([x + r() * 8, land.height(x, e) - 1, e + (r() - 0.5) * 16, lerp(5, 10, r())]); }
   return { map, rect: new T.Vector4(X0, Z0, W * C, H * C), box, oct, trees };
 }
 
@@ -85,11 +86,11 @@ const paint = (g: T.BufferGeometry, c: number[]) => { const n = g.attributes.pos
 const beam = (a: T.Vector3, b: T.Vector3, r: number, c: number[], sides = 6) => { const g = new T.CylinderGeometry(r, r, a.distanceTo(b), sides, 1, true); g.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), b.clone().sub(a).normalize())); g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); return paint(g, c); };
 
 /** Canton Tower: straight columns between a wide ring and a small ring turned against it. */
-function cantonTower() {
+function* cantonTower(): Job<T.BufferGeometry> {
   const RB = 37, RT = 25, TW = 1.98, HT = 454, N = 24, parts: T.BufferGeometry[] = [], steel = [0.36, 0.37, 0.36, 0.05], ring = [0.3, 0.31, 0.3, 0.32];
   const p = (a: number, k: number) => new T.Vector3(lerp(Math.cos(a) * RB, Math.cos(a + TW) * RT, k), k * HT, lerp(Math.sin(a) * RB, Math.sin(a + TW) * RT, k) * 0.86);
   for (let i = 0; i < N; i++) { const a = (i / N) * 6.2832; parts.push(beam(p(a, 0), p(a, 1), 1.15, steel, 7)); }
-  for (let j = 0; j <= 46; j++) { const k = j / 46, pts = Array.from({ length: 48 }, (_, i) => p((i / 48) * 6.2832, k)); const g = new T.TubeGeometry(new T.CatmullRomCurve3(pts, true), 48, 0.42, 4, true); parts.push(paint(g, ring)); }
+  for (let j = 0; j <= 46; j++) { const k = j / 46, pts = Array.from({ length: 48 }, (_, i) => p((i / 48) * 6.2832, k)); const g = new T.TubeGeometry(new T.CatmullRomCurve3(pts, true), 48, 0.42, 4, true); parts.push(paint(g, ring)); yield; }
   const rad = (k: number) => Math.hypot(lerp(RB, Math.cos(TW) * RT, k), Math.sin(TW) * RT * k) * 0.8;
   for (const [a, b] of [[0, 0.06], [0.19, 0.26], [0.35, 0.42], [0.62, 0.66], [0.78, 0.97]]) { const g = new T.LatheGeometry(Array.from({ length: 7 }, (_, i) => new T.Vector2(rad(lerp(a, b, i / 6)), lerp(a, b, i / 6) * HT)), 28); g.scale(1, 1, 0.86); parts.push(paint(g, [0.07, 0.12, 0.12, 0.1])); }
   parts.push(paint(new T.CylinderGeometry(7.5, 8.5, HT, 14).translate(0, HT / 2, 0), [0.2, 0.21, 0.2, 0]));
@@ -104,25 +105,23 @@ function bridge(land: Land, x: number) {
   return mergeGeometries(parts.map((g) => { g.deleteAttribute('uv'); return g; }))!;
 }
 
-export function buildCity(land: Land, plan: ReturnType<typeof planCity>, u: Record<string, T.IUniform>, lite: boolean) {
+export function* buildCity(land: Land, plan: Plan, u: Record<string, T.IUniform>, lite: boolean): Job<T.Group> {
   const g = new T.Group(), mk = (v: string, f: string) => new T.ShaderMaterial({ vertexShader: v, fragmentShader: f, uniforms: u, blending: T.NoBlending }), fac = mk(VERT, FRAG);
   const inst = (base: T.BufferGeometry, l: number[][]) => { const q = new T.InstancedBufferGeometry(); q.index = base.index; q.attributes = { ...base.attributes }; const c = (o: number, n: number) => new T.InstancedBufferAttribute(new Float32Array(l.flatMap((b) => b.slice(o, o + n))), n); q.setAttribute('iPos', c(0, 3)); q.setAttribute('iSize', c(3, 3)); q.setAttribute('iKind', c(6, 2)); q.instanceCount = l.length; const m = new T.Mesh(q, fac); m.frustumCulled = false; g.add(m); };
-  inst(new T.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), plan.box);
-  const oct = new T.CylinderGeometry(0.54, 0.54, 1, 16, 1, false).toNonIndexed(); oct.translate(0, 0.5, 0); oct.computeVertexNormals(); inst(oct, plan.oct);
-  const ico = new T.IcosahedronGeometry(1, lite ? 1 : 2), tg = new T.InstancedBufferGeometry(); tg.index = ico.index; tg.attributes = { ...ico.attributes }; tg.setAttribute('iTree', new T.InstancedBufferAttribute(new Float32Array(plan.trees.flat()), 4)); tg.instanceCount = plan.trees.length;
-  const trees = new T.Mesh(tg, mk(TREE_V, TREE_F)); trees.frustumCulled = false; g.add(trees);
-  const tw = new T.Mesh(cantonTower(), mk(SOLID_V, SOLID_F)); tw.position.copy(TOWER); tw.name = 'tower'; g.add(tw); g.add(new T.Mesh(bridge(land, -620), mk(SOLID_V, SOLID_F)));
+  inst(new T.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), plan.box); yield;
+  const oct = new T.CylinderGeometry(0.54, 0.54, 1, 16, 1, false).toNonIndexed(); oct.translate(0, 0.5, 0); oct.computeVertexNormals(); inst(oct, plan.oct); yield;
+  const ico = new T.IcosahedronGeometry(1, lite ? 0 : 2), tg = new T.InstancedBufferGeometry(); tg.index = ico.index; tg.attributes = { ...ico.attributes }; tg.setAttribute('iTree', new T.InstancedBufferAttribute(new Float32Array(plan.trees.flat()), 4)); tg.instanceCount = plan.trees.length;
+  const trees = new T.Mesh(tg, mk(TREE_V, TREE_F)); trees.frustumCulled = false; g.add(trees); if (lite) ico.setAttribute('normal', ico.attributes.position); tg.setAttribute('normal', ico.attributes.normal); yield;
+  const tw = new T.Mesh(yield* cantonTower(), mk(SOLID_V, SOLID_F)); tw.position.copy(TOWER); tw.name = 'tower'; g.add(tw); yield; g.add(new T.Mesh(bridge(land, -620), mk(SOLID_V, SOLID_F)));
   return g;
 }
 
 /** Depth of the city as seen from the sun. Drawn once per sun position because nothing in it moves. */
-export class SunShadow {
-  rt = new T.WebGLRenderTarget(2048, 2048, { depthTexture: new T.DepthTexture(2048, 2048, T.UnsignedIntType), format: T.RedFormat }); cam = new T.OrthographicCamera(-1900, 1900, 1900, -1900, 10, 9000);
-  constructor(private gl: T.WebGLRenderer, private u: Record<string, T.IUniform>) { u.uSunMap.value = null; }
-  draw(city: T.Object3D, sun: T.Vector3) {
-    this.cam.position.set(0, 0, -100).addScaledVector(sun, 4500); this.cam.lookAt(0, 0, -100); this.cam.updateMatrixWorld(); this.u.uSunMap.value = this.blank;
-    const s = new T.Scene(), p = city.parent; s.add(city); this.gl.setRenderTarget(this.rt); this.gl.clear(); this.gl.render(s, this.cam); this.gl.setRenderTarget(null); p?.add(city);
-    this.u.uSunMap.value = this.rt.depthTexture; (this.u.uSunMat.value as T.Matrix4).multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse);
-  }
-  private blank = (() => { const t = new T.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); t.needsUpdate = true; return t; })();
+export function sunShadow(gl: T.WebGLRenderer, city: T.Object3D, sun: T.Vector3, u: Record<string, T.IUniform>, px: number) {
+  const rt = new T.WebGLRenderTarget(px, px, { depthTexture: new T.DepthTexture(px, px, T.UnsignedIntType), format: T.RedFormat }), cam = new T.OrthographicCamera(-1900, 1900, 1900, -1900, 10, 9000);
+  cam.position.set(0, 0, -100).addScaledVector(sun, 4500); cam.lookAt(0, 0, -100); cam.updateMatrixWorld();
+  const s = new T.Scene(), p = city.parent, old = u.uSunMap.value; u.uSunMap.value = BLANK; s.add(city); gl.setRenderTarget(rt); gl.clear(); gl.render(s, cam); gl.setRenderTarget(null); p?.add(city); u.uSunMap.value = old;
+  return { map: rt.depthTexture as T.Texture, mat: new T.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse) };
 }
+/** Stands in for a shadow map where nothing throws a shadow. */
+export const BLANK = (() => { const t = new T.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); t.needsUpdate = true; return t; })();

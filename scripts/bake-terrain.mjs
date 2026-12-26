@@ -1,6 +1,6 @@
 // Makes the land: ridged noise, then hydraulic erosion by simulated water drops.
-// Writes public/world/height.png (R,G = 16-bit height, B = water flow, A = 255). Run: npm run bake
-import { deflateSync } from 'node:zlib';
+// Writes public/world/height.bin (heights and water flow). Run: npm run bake
+import { gzipSync } from 'node:zlib';
 import { writeFileSync } from 'node:fs';
 
 const N = 768, SIZE = 20480, MAX = 1100, DROPS = +(process.argv[2] ?? 420000);
@@ -45,20 +45,18 @@ for (let d = 0; d < DROPS; d++) {
     v = Math.sqrt(Math.max(0, v * v - dh * 5)); water *= 0.985;
   }
 }
-// The plain and the Pearl River are cut in after the hills have worn down.
-let hi = 0; const out = Buffer.alloc((N * 4 + 1) * N);
+// The plain and the Pearl River are cut in after the hills have worn down. Heights keep 13 bits.
+let hi = 0; const q = new Uint16Array(N * N), fl = new Uint8Array(N * N), out = Buffer.alloc(N * N * 3);
 for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
   const x = (i / (N - 1) - 0.5) * SIZE, z = (j / (N - 1) - 0.5) * SIZE, k = j * N + i, dz = Math.abs(z - river(x)), wide = 235 + 50 * Math.sin(x / 1300);
   let v = Math.max(h[k], 4); v = mix(v, 9 + 2 * fbm(x / 600, z / 600, 3), (1 - ss(0.02, 0.2, hard[k])));
   v = mix(-14, v, ss(wide - 26, wide + 26, dz)); hi = Math.max(hi, v);
-  const q = Math.round(Math.min(1, Math.max(0, (v + 40) / (MAX + 40))) * 8191) * 8, o = j * (N * 4 + 1) + 1 + i * 4;
-  out[o] = q >> 8; out[o + 1] = q & 255; out[o + 2] = Math.min(240, Math.round(Math.log2(1 + flow[k]) * 2.4) * 16); out[o + 3] = 255;
+  q[k] = Math.round(Math.min(1, Math.max(0, (v + 40) / (MAX + 40))) * 8191); fl[k] = Math.min(240, Math.round(Math.log2(1 + flow[k]) * 2.4) * 16);
 }
-// Up filter plus deflate keeps the file small without a dependency.
-for (let j = N - 1; j > 0; j--) { const a = j * (N * 4 + 1), p = a - (N * 4 + 1); out[a] = 2; for (let i = 1; i <= N * 4; i++) out[a + i] = (out[a + i] - out[p + i]) & 255; }
-const crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
-const chunk = (t, d) => { const b = Buffer.concat([Buffer.from(t), d]); let c = ~0; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); const l = Buffer.alloc(4), e = Buffer.alloc(4); l.writeUInt32BE(d.length); e.writeUInt32BE(~c >>> 0); return Buffer.concat([l, b, e]); };
-const ih = Buffer.alloc(13); ih.writeUInt32BE(N, 0); ih.writeUInt32BE(N, 4); ih.set([8, 6, 0, 0, 0], 8);
-const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ih), chunk('IDAT', deflateSync(out, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
-writeFileSync(new URL('../public/world/height.png', import.meta.url), png);
-console.log(`highest ${hi.toFixed(0)} m, ${DROPS} drops in ${((Date.now() - t0) / 1000).toFixed(1)} s, ${(png.length / 1024).toFixed(0)} KB`);
+// Stored as differences from what the neighbours predict, in three planes, then gzipped. The browser unpacks it in Land.load.
+for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+  const k = j * N + i, a = i ? q[k - 1] : 0, b = j ? q[k - N] : 0, c = i && j ? q[k - N - 1] : 0, d = (q[k] - (a + b - c)) & 65535;
+  out[k] = d >> 8; out[N * N + k] = d & 255; out[2 * N * N + k] = (fl[k] - (i ? fl[k - 1] : 0)) & 255;
+}
+const bin = gzipSync(out, { level: 9 }); writeFileSync(new URL('../public/world/height.bin', import.meta.url), bin);
+console.log(`highest ${hi.toFixed(0)} m, ${DROPS} drops in ${((Date.now() - t0) / 1000).toFixed(1)} s, ${(bin.length / 1024).toFixed(0)} KB`);

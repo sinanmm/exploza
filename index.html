@@ -16,6 +16,7 @@
 <script>
   // The cabin window needs script and motion. Without either, the page starts at the skyline.
   document.documentElement.classList.add('js'); if (matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('still');
+  if (matchMedia('(max-width: 52rem), (pointer: coarse)').matches) document.documentElement.classList.add('lite');
 </script>
 </head>
 <body>
@@ -23,18 +24,19 @@
 
 <header class="nav">
   <a class="brand" href="#top" aria-label="Exploza, back to top"><span data-art="mark"></span><span data-art="word"></span></a>
-  <nav aria-label="Main">
-    <a href="#phases">Phases</a><a href="#days">Six days</a><a href="#included">Included</a>
+  <nav id="menu" aria-label="Main">
+    <a href="#phases">Phases</a><a href="#days">Six days</a><a href="#included">Included</a><a class="m" href="tel:+918089395242">Call +91 80893 95242</a><a class="m" href="https://wa.me/918089395242" target="_blank" rel="noopener">WhatsApp us</a>
   </nav>
   <a class="call" href="tel:+918089395242"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.500h3l1.5 4.5-2.2 1.700a13 13 0 0 0 6 6l1.7-2.2 4.5 1.500v3a2.5 2.5 0 0 1-2.7 2.500A17 17 0 0 1 3.5 6.2 2.5 2.5 0 0 1 6 3.500Z"/></svg><span>+91 80893 95242</span></a>
   <a class="pill lime" href="#enquire">Enquire</a>
+  <button class="menu" type="button" aria-label="Menu" aria-controls="menu" aria-expanded="false"><i></i><i></i></button>
 </header>
 
 <main id="main">
 <div class="arrive">
 <i id="top"></i>
 <section class="hero">
-  <div class="view" data-view="hero" aria-hidden="true"><img src="./media/hero.webp" alt=""><img class="aloft" src="./media/seat.webp" alt=""></div>
+  <div class="view" data-view="hero" aria-hidden="true"><picture><source media="(max-aspect-ratio: 4/5)" srcset="./media/hero-p.webp"><img src="./media/hero.webp" alt=""></picture><picture><source media="(max-aspect-ratio: 4/5)" srcset="./media/seat-p.webp"><img class="aloft" src="./media/seat.webp" alt=""></picture></div>
   <div class="scrim" aria-hidden="true"></div>
   <div class="hero-text">
     <h1><span class="ln">Your seat to</span> <span class="ln">Canton Fair 2027</span></h1>
@@ -95,10 +97,10 @@
 <section class="days" id="days">
   <div class="wrap head">
     <h2>Six days, door to door</h2>
-    <p>Two full days at the fair, then the markets of Guangzhou and Shenzhen. Drag the route to follow it.</p>
+    <p>Two full days at the fair, then the markets of Guangzhou and Shenzhen. Slide along the route to follow it.</p>
   </div>
   <div class="strip" tabindex="0" role="region" aria-label="Six-day itinerary">
-    <div class="route" aria-hidden="true"><i class="dash"></i><span class="flyer" data-art="plane"></span></div>
+    <div class="route" aria-hidden="true"><span class="dash"><i></i></span><span class="flyer" data-art="plane"></span></div>
     <ol>
       <li><div class="clip"><video muted loop playsinline preload="none" poster="./media/wing.jpg" data-src="./media/wing.mp4" aria-label="An aircraft wing above the clouds"></video></div><h3><span>Day 1</span>Hong Kong to Guangzhou</h3><p>Land at Hong Kong Airport and transfer to Guangzhou. Check in to your 3-star hotel, then free time and dinner.</p></li>
       <li><div class="clip"><img src="./media/guangzhou.webp" alt="Guangzhou and the Canton Tower by day, computer-made" loading="lazy"></div><h3><span>Day 2</span>First day at the fair</h3><p>Help with your fair registration and badge, then a full day in the halls. Transfer back for dinner.</p></li>
@@ -162,8 +164,8 @@
       <p>Tell us what you buy and how many of you are coming. Your message opens in WhatsApp or email, ready to send.</p>
       <ul class="reach"><li><a href="tel:+918089395242">+91 80893 95242</a></li><li><a href="mailto:info@explozatravels.com">info@explozatravels.com</a></li><li><a href="https://www.explozatravels.com">www.explozatravels.com</a></li></ul></div>
     <form class="enquiry">
-      <label>Your name<input name="name" autocomplete="name" required></label>
-      <label>City<input name="city" autocomplete="address-level2"></label>
+      <label>Your name<input name="name" autocomplete="name" autocapitalize="words" enterkeyhint="next" required></label>
+      <label>City<input name="city" autocomplete="address-level2" autocapitalize="words" enterkeyhint="next"></label>
       <label>What you buy<select name="goods"></select></label>
       <label>Travellers<select name="who"><option>1</option><option>2</option><option>3 to 5</option><option>6 or more</option></select></label>
       <label class="wide">Anything else<textarea name="note" rows="3"></textarea></label>

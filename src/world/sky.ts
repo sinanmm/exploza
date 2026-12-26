@@ -12,10 +12,11 @@ export function sunlight(dir: T.Vector3) {
 export const fullscreen = (mat: T.Material) => { const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)); g.setAttribute('uv', new T.BufferAttribute(new Float32Array([0, 0, 2, 0, 0, 2]), 2)); const m = new T.Mesh(g, mat); m.frustumCulled = false; return m; };
 export const FSV = 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,1.,1.); }';
 
+/** Everything that follows from where the sun stands. */
+export type SunLight = { sky: T.Texture; env: T.Texture; sun: T.Vector3; col: T.Vector3; amb: T.Vector3; hor: T.Vector3; gnd: T.Vector3 };
 export class Sky {
-  lut = new T.WebGLRenderTarget(512, 256, { type: T.HalfFloatType, wrapS: T.RepeatWrapping, depthBuffer: false });
   dome: T.Mesh; private pass = fullscreen(new T.ShaderMaterial({ vertexShader: FSV, fragmentShader: SKY_LUT, uniforms: { uSunDir: { value: new T.Vector3() } }, depthTest: false }));
-  private pmrem: T.PMREMGenerator; private cam = new T.Camera(); private envScene = new T.Scene(); env?: T.WebGLRenderTarget;
+  private pmrem: T.PMREMGenerator; private cam = new T.Camera(); private envScene = new T.Scene();
   constructor(private gl: T.WebGLRenderer, private u: Record<string, T.IUniform>) {
     this.pmrem = new T.PMREMGenerator(gl);
     const frag = (env: boolean) => `${COMMON} varying vec3 vD; uniform float uClouds, uFlat; void main(){ vec3 d=normalize(vD), c=skyLut(d); float m=dot(d,uSun);
@@ -32,20 +33,19 @@ export class Sky {
     this.dome = new T.Mesh(new T.SphereGeometry(100, 48, 24), mk(false)); this.dome.frustumCulled = false; this.dome.renderOrder = 5;
     const e = new T.Mesh(new T.SphereGeometry(100, 48, 24), mk(true)); e.frustumCulled = false; this.envScene.add(e);
   }
-  /** Point the sun and refresh everything that depends on it. */
-  set(elev: number, azim: number) {
-    const s = this.u.uSun.value as T.Vector3, c = Math.cos(elev); s.set(Math.sin(azim) * c, Math.sin(elev), -Math.cos(azim) * c);
-    (this.pass.material as T.ShaderMaterial).uniforms.uSunDir.value.copy(s);
-    this.gl.setRenderTarget(this.lut); this.gl.render(this.pass, this.cam);
-    const px = new Uint16Array(512 * 256 * 4); this.gl.readRenderTargetPixels(this.lut, 0, 0, 512, 256, px); this.gl.setRenderTarget(null);
-    const at = (d: T.Vector3) => { const l = Math.asin(d.y), i = (Math.min(255, Math.floor((0.5 + 0.5 * Math.sign(l) * Math.sqrt(Math.abs(l) / (Math.PI / 2))) * 256)) * 512 + (Math.floor((Math.atan2(d.z, d.x) / (2 * Math.PI) + 0.5) * 512) & 511)) * 4; return new T.Vector3(T.DataUtils.fromHalfFloat(px[i]), T.DataUtils.fromHalfFloat(px[i + 1]), T.DataUtils.fromHalfFloat(px[i + 2])); };
+  /** Work out the sky for one sun position. The shared values are left pointing at it; the caller puts back what it needs. */
+  bake(elev: number, azim: number): SunLight {
+    const g = this.gl, x = g.getContext() as WebGL2RenderingContext, c = Math.cos(elev), s = new T.Vector3(Math.sin(azim) * c, Math.sin(elev), -Math.cos(azim) * c), lut = new T.WebGLRenderTarget(512, 256, { type: T.HalfFloatType, wrapS: T.RepeatWrapping, depthBuffer: false });
+    (this.pass.material as T.ShaderMaterial).uniforms.uSunDir.value.copy(s); g.setRenderTarget(lut); g.render(this.pass, this.cam);
+    // Whole floats are the one format every graphics chip must be able to hand back.
+    const px = new Float32Array(512 * 256 * 4); g.setRenderTarget(lut); x.readPixels(0, 0, 512, 256, x.RGBA, x.FLOAT, px); g.setRenderTarget(null);
+    const at = (d: T.Vector3) => { const l = Math.asin(d.y), i = (Math.min(255, Math.floor((0.5 + 0.5 * Math.sign(l) * Math.sqrt(Math.abs(l) / (Math.PI / 2))) * 256)) * 512 + (Math.floor((Math.atan2(d.z, d.x) / (2 * Math.PI) + 0.5) * 512) & 511)) * 4; return new T.Vector3(px[i], px[i + 1], px[i + 2]); };
     const amb = new T.Vector3(), hor = new T.Vector3(); let w = 0;
     for (let i = 0; i < 8; i++) for (let j = 1; j < 5; j++) { const a = (i / 8) * 6.283, e = (j / 5) * 1.57, k = Math.sin(e) * Math.cos(e) + 0.05; amb.addScaledVector(at(new T.Vector3(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e))), k); w += k; }
     amb.divideScalar(w); for (let j = 0; j < 6; j++) hor.add(at(new T.Vector3(s.x, Math.max(0.03, s.y) + 0.06 * j, s.z).normalize())); hor.divideScalar(6);
-    const sun = sunlight(new T.Vector3(s.x, Math.max(s.y, 0.012), s.z).normalize());
-    (this.u.uSunCol.value as T.Vector3).copy(sun).multiplyScalar(5.2 * T.MathUtils.smoothstep(s.y, -0.03, 0.05));
-    (this.u.uAmb.value as T.Vector3).copy(amb).multiplyScalar(1.15); (this.u.uHor.value as T.Vector3).copy(hor).multiplyScalar(0.55);
-    (this.u.uGnd.value as T.Vector3).copy(amb).multiplyScalar(0.22);
-    const fl = this.u.uFlip.value; this.u.uFlip.value = 0; const old = this.env; this.env = this.pmrem.fromScene(this.envScene, 0.02, 1, 1000); old?.dispose(); this.u.uFlip.value = fl;
+    if (!(amb.x > 0 && amb.y > 0 && hor.x > 0)) throw new Error('The sky could not be read back');
+    const col = sunlight(new T.Vector3(s.x, Math.max(s.y, 0.012), s.z).normalize()).multiplyScalar(5.2 * T.MathUtils.smoothstep(s.y, -0.03, 0.05)), gnd = amb.clone().multiplyScalar(0.22); amb.multiplyScalar(1.15); hor.multiplyScalar(0.55);
+    const u = this.u; Object.entries({ uSky: lut.texture, uSun: s, uSunCol: col, uAmb: amb, uHor: hor, uGnd: gnd, uFlip: 0 }).forEach(([k, v]) => { u[k].value = v; });
+    return { sky: lut.texture, env: this.pmrem.fromScene(this.envScene, 0.02, 1, 1000).texture, sun: s, col, amb, hor, gnd };
   }
 }

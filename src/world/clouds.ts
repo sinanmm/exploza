@@ -12,7 +12,7 @@ const NOISE = `precision highp float; varying vec2 vUv; uniform float z;
   void main(){ vec3 p=vec3(vUv,z); float v=vn(p,4.)*.6+vn(p,8.)*.4, w=wo(p,4.)*.7+wo(p,8.)*.3, d=wo(p,5.)*.6+wo(p,11.)*.4;
     gl_FragColor=vec4(clamp((v-.22)*1.25,0.,1.)*.45+w*.6,d,0.,1.); }`;
 
-const MARCH = `${COMMON}
+const MARCH = (lite: boolean) => `${COMMON}
   precision highp sampler3D; varying vec2 vUv; uniform sampler3D uVol; uniform mat4 uInv; uniform vec3 uEye, uAir; uniform vec4 uLay; uniform float uSea, uSteps;
   float shape(vec3 p,float t,bool fine){
     float h=(p.y-uLay.x)/(uLay.y-uLay.x); if(h<0.||h>1.) return 0.; vec3 q=p+vec3(uTime*9.,0.,uTime*3.);
@@ -32,7 +32,7 @@ const MARCH = `${COMMON}
       vec3 up=skyLut(normalize(vec3(-uSun.x,1.6,-uSun.z)))*1.15+uAmb*.5, lowc=mix(uHor*.5+uGnd*.7,skyLut(normalize(vec3(-uSun.x,.14,-uSun.z)))*.62,uRich);
       // Stride through clear air; on touching cloud, back up and go in with short steps so the surface is found evenly.
       float big=dt, in_=0., miss=0.; dt=big*.42; for(float i=0.;i<uSteps*2.1;i++){ if(t>t1||Tr<.015) break; vec3 p=uEye+d*t; if(in_<.5){ if(shape(p,t,false)>0.){ in_=1.; miss=0.; t-=big*.95; } t+=in_>.5?dt*jit:big; continue; } float s=shape(p,t,true); miss=s>0.?0.:miss+1.; if(miss>4.) in_=0.;
-        if(s>0.){ float od=0., st=95.; vec3 q=p; for(int k=0;k<5;k++){ q+=uSun*st; od+=shape(q,t,false)*st; st*=1.75; } od*=uLay.w; float h=clamp((p.y-uLay.x)/(uLay.y-uLay.x),0.,1.);
+        if(s>0.){ float od=0., st=${lite ? '130.' : '95.'}; vec3 q=p; for(int k=0;k<${lite ? '3' : '5'};k++){ q+=uSun*st; od+=shape(q,t,false)*st; st*=${lite ? '2.7' : '1.75'}; } od*=uLay.w; float h=clamp((p.y-uLay.x)/(uLay.y-uLay.x),0.,1.);
           // Light that has scattered once, a few times and many times (Wrenninge's octaves).
           float sun=exp(-od)*ph*3.+exp(-od*.38)*ph2*1.5+exp(-od*.13)*ph3*1.2; sun*=mix(1.,1.-exp(-s*6.-.25),.55);
           vec3 S=uSunCol*vec3(1.,.93,.98)*sun*5.6+(up*(.2+.8*h*h)+lowc*(1.-h)*.5)*(.42+.5*exp(-s*2.2))*.82; float e=exp(-s*uLay.w*dt); vec3 I=S*(1.-e); L+=Tr*I; wt+=t*Tr*(1.-e); ws+=Tr*(1.-e); Tr*=e; }
@@ -47,16 +47,16 @@ const MARCH = `${COMMON}
 
 /** Ray-marched clouds at reduced size, laid over the sky behind everything solid. */
 export class Clouds {
-  mesh: T.Mesh; private rt = new T.WebGLRenderTarget(2, 2, { type: T.HalfFloatType, depthBuffer: false }); private cam = new T.Camera(); private pass: T.Mesh;
+  mesh: T.Mesh; pass: T.Mesh; rt = new T.WebGLRenderTarget(2, 2, { type: T.HalfFloatType, depthBuffer: false }); private cam = new T.Camera();
   constructor(gl: T.WebGLRenderer, u: Record<string, T.IUniform>, private lite: boolean) {
     const n = 64, vol = new T.WebGL3DRenderTarget(n, n, n, { depthBuffer: false, type: T.UnsignedByteType }), v = vol.texture; v.wrapS = v.wrapT = v.wrapR = T.RepeatWrapping; v.minFilter = v.magFilter = T.LinearFilter;
     const m = new T.ShaderMaterial({ vertexShader: FSV, fragmentShader: NOISE, uniforms: { z: { value: 0 } }, depthTest: false }), q = fullscreen(m); for (let i = 0; i < n; i++) { m.uniforms.z.value = (i + 0.5) / n; gl.setRenderTarget(vol, i); gl.render(q, this.cam); } gl.setRenderTarget(null); m.dispose();
-    this.pass = fullscreen(new T.ShaderMaterial({ vertexShader: FSV, fragmentShader: MARCH, depthTest: false, blending: T.NoBlending, uniforms: { ...u, uVol: { value: v }, uInv: { value: new T.Matrix4() }, uEye: { value: new T.Vector3() }, uLay: { value: new T.Vector4() }, uAir: { value: new T.Vector3() }, uSea: { value: 0 }, uSteps: { value: lite ? 34 : 60 } } }));
+    this.pass = fullscreen(new T.ShaderMaterial({ vertexShader: FSV, fragmentShader: MARCH(lite), depthTest: false, blending: T.NoBlending, uniforms: { ...u, uVol: { value: v }, uInv: { value: new T.Matrix4() }, uEye: { value: new T.Vector3() }, uLay: { value: new T.Vector4() }, uAir: { value: new T.Vector3() }, uSea: { value: 0 }, uSteps: { value: lite ? 28 : 60 } } }));
     this.mesh = fullscreen(new T.ShaderMaterial({ vertexShader: FSV, uniforms: { t: { value: this.rt.texture }, p: { value: new T.Vector2() } }, transparent: true, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor,
       fragmentShader: 'uniform sampler2D t; uniform vec2 p; varying vec2 vUv; void main(){ vec4 s=texture2D(t,vUv)*.28; for(int i=0;i<4;i++){ vec2 o=vec2(i&1,i>>1)*2.-1.; s+=texture2D(t,vUv+o*p*.75)*.12+texture2D(t,vUv+vec2(o.x+o.y,o.x-o.y)*.5*p*1.5)*.06; } gl_FragColor=s; }' }));
     this.mesh.renderOrder = 6; this.mesh.visible = false;
   }
-  size(w: number, h: number, scale: number) { const k = Math.min(1, Math.sqrt(((this.lite ? 75e3 : 400e3) * scale * scale) / (w * h))); this.rt.setSize(Math.max(2, Math.round(w * k)), Math.max(2, Math.round(h * k))); (this.mesh.material as T.ShaderMaterial).uniforms.p.value.set(1 / this.rt.width, 1 / this.rt.height); }
+  size(w: number, h: number, scale: number) { const k = Math.min(1, Math.sqrt(((this.lite ? 85e3 : 400e3) * scale * scale) / (w * h))); this.rt.setSize(Math.max(2, Math.round(w * k)), Math.max(2, Math.round(h * k))); (this.mesh.material as T.ShaderMaterial).uniforms.p.value.set(1 / this.rt.width, 1 / this.rt.height); }
   draw(gl: T.WebGLRenderer, cam: T.PerspectiveCamera, l: Layer | null) {
     this.mesh.visible = !!l; if (!l) return; const u = (this.pass.material as T.ShaderMaterial).uniforms; u.uInv.value.multiplyMatrices(cam.matrixWorld, cam.projectionMatrixInverse); u.uEye.value.copy(cam.position); u.uLay.value.set(l.lo, l.hi, l.cover, l.dense); u.uAir.value.set(l.far, l.far * 1.9, 0); u.uSea.value = l.sea ?? 0;
     gl.setRenderTarget(this.rt); gl.render(this.pass, this.cam); gl.setRenderTarget(null);

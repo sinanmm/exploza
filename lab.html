@@ -1,7 +1,7 @@
 <!doctype html><meta charset="utf-8"><title>World lab</title><style>body{margin:0;background:#f4f8f1}canvas{display:block;width:100vw;height:100vh}</style>
 <script type="module">
 import { World } from '/src/world/engine.ts';
-const q = new URLSearchParams(location.search), t0 = performance.now(), w = await World.create('/', q.has('lite')); document.body.append(w.canvas); console.log('built', Math.round(performance.now() - t0), 'ms');
+const q = new URLSearchParams(location.search), t0 = performance.now(), w = await World.create('/', q.has('lite')); await w.grow(); w.scale = +(q.get('s') || 1); document.body.append(w.canvas); console.log('built', Math.round(performance.now() - t0), 'ms');
 w.size(innerWidth, innerHeight); w.view = q.get('v') || 'hero'; for (const [k, v] of q) { const [a, b] = k.split('.'); if (b) w[a][b] = +v; } w.time = +(q.get('t') || 3);
 window.w = w; w.render(0.016); w.render(0.016); console.log('drawn', Math.round(performance.now() - t0), 'ms'); window.done = true;
 </script>

@@ -1,10 +1,10 @@
 import * as T from 'three';
-import { clamp, lerp, rng } from '../art/util';
+import { breathe, clamp, ease, lerp, rng, run, type Job } from '../art/util';
 import { Clouds, type Layer } from './clouds';
-import { SunShadow, TOWER, buildCity, planCity } from './city';
+import { BLANK, TOWER, buildCity, planCity, sunShadow } from './city';
 import { COMMON } from './glsl';
 import { Air, buildPlane, type Plane } from './plane';
-import { FSV, Sky, fullscreen } from './sky';
+import { FSV, Sky, fullscreen, type SunLight } from './sky';
 import { Clipmap, Land, splats } from './terrain';
 import { water } from './water';
 
@@ -21,44 +21,76 @@ const CLOUDS: Partial<Record<View, Layer>> = {
   seat: { lo: 900, hi: 2600, cover: 0.6, dense: 0.016, far: 36000, sea: 1 }, hero: { lo: 1500, hi: 3200, cover: 0.395, dense: 0.014, far: 46000 },
   city: { lo: 1500, hi: 2900, cover: 0.42, dense: 0.010, far: 40000 }, depart: { lo: 1500, hi: 2900, cover: 0.46, dense: 0.010, far: 34000 }, harbour: { lo: 1500, hi: 2700, cover: 0.42, dense: 0.009, far: 34000 },
 };
-const noiseTexture = () => {
+function* noiseTexture(): Job<T.DataTexture> {
   const n = 256, d = new Uint8Array(n * n * 4);
   for (let c = 0; c < 4; c++) {
     const v = new Float32Array(n * n); let amp = 1;
-    for (let p = 4; p <= 128; p *= 2) { const r = rng(p * 7 + c * 131), g = Float32Array.from({ length: p * p }, () => r()); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const u = (x / n) * p, w = (y / n) * p, i = u | 0, j = w | 0, a = u - i, b = w - j, s = a * a * (3 - 2 * a), t = b * b * (3 - 2 * b), q = (X: number, Y: number) => g[(Y % p) * p + (X % p)]; v[y * n + x] += amp * lerp(lerp(q(i, j), q(i + 1, j), s), lerp(q(i, j + 1), q(i + 1, j + 1), s), t); } amp *= 0.52; }
+    for (let p = 4; p <= 128; p *= 2) { const r = rng(p * 7 + c * 131), g = Float32Array.from({ length: p * p }, () => r()); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { if (x === 0 && y % 32 === 0) yield; const u = (x / n) * p, w = (y / n) * p, i = u | 0, j = w | 0, a = u - i, b = w - j, s = a * a * (3 - 2 * a), t = b * b * (3 - 2 * b), q = (X: number, Y: number) => g[(Y % p) * p + (X % p)]; v[y * n + x] += amp * lerp(lerp(q(i, j), q(i + 1, j), s), lerp(q(i, j + 1), q(i + 1, j + 1), s), t); } amp *= 0.52; }
     let lo = 1e9, hi = -1e9; for (const x of v) { lo = Math.min(lo, x); hi = Math.max(hi, x); } for (let i = 0; i < n * n; i++) d[i * 4 + c] = ((v[i] - lo) / (hi - lo)) * 255;
   }
   const t = new T.DataTexture(d, n, n); t.wrapS = t.wrapT = T.RepeatWrapping; t.minFilter = T.LinearMipmapLinearFilter; t.magFilter = T.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
-};
+}
+type Light = { sky: SunLight; hills?: T.Texture; map?: T.Texture; mat?: T.Matrix4 };
+
+/** Most picture pixels per screen pixel, on phones and on larger screens. */
+const TOP = { lite: 1.6, full: 1.75 };
+const NO_TOWER: View[] = ['depart', 'harbour', 'rooms'];
 
 export class World {
   canvas = document.createElement('canvas'); gl!: T.WebGLRenderer; plane!: Plane; air!: Air; view: View = 'hero'; time = 0;
   /** Values the page animates. */
-  hero = { scroll: 0, px: 0, py: 0, open: 1 };
+  hero = { scroll: 0, px: 0, py: 0, open: 1, /** How far the picture is raised, as a share of its height. */ lift: 0 };
   /** At the window: pointer, how far the eye has moved out through it, and how far it has turned from the wing. */
-  seat = { px: 0, py: 0, push: 0, turn: 0 };
+  seat = { px: 0, py: 0, push: 0, turn: 0, /** How far the window sits above the middle of the picture, as a share of its height. */ lift: 0 };
+  /** The part of the picture that shows through the cabin window, as shares from the bottom left. Nothing outside it is drawn. */
+  gap: { x: number; y: number; w: number; h: number } | null = null;
+  /** Views that are built, lit and compiled, so they can appear without a stutter. */
+  open = new Set<View>();
   /** 0 to 1: how far the eye is inside a cloud. Used to pass from the seat to the skyline. */
   mist = 0;
   fly = { x: 0, y: -1.5, size: 1, roll: 0, pitch: 0, yaw: 0, boost: 0, trail: 0, ground: 0, reveal: 0, white: 1, deck: 1, plane: 1, shadow: 0.35 };
   rooms = { px: 0, py: 0, t: 0 };
   board = { yaw: 0.62, pitch: 0.13, beam: 1.2, plane: 1 };
-  private u: Record<string, T.IUniform> = { uSky: { value: null }, uNoise: { value: null }, uSunMap: { value: null }, uHillShade: { value: null }, uSunMat: { value: new T.Matrix4() }, uSun: { value: new T.Vector3(0, 1, 0) }, uSunCol: { value: new T.Vector3(1, 1, 1) }, uAmb: { value: new T.Vector3() }, uHor: { value: new T.Vector3() }, uGnd: { value: new T.Vector3() }, uHaze: { value: 1 }, uNight: { value: 0 }, uTime: { value: 0 }, uFlip: { value: 0 }, uClouds: { value: 1 }, uDeck: { value: 0 }, uFlat: { value: 1 }, uRich: { value: 0 } };
-  private cam = new T.PerspectiveCamera(38, 1, 3, 40000); private mirrorCam = new T.PerspectiveCamera(); private scene = new T.Scene(); private land = new T.Group(); private sky!: Sky; private clip!: Clipmap; private heights!: Land; private city!: T.Group; private shadow!: SunShadow; private river!: T.Mesh; private deck!: T.Group; private puffs!: Clouds;
+  private u: Record<string, T.IUniform> = { uSky: { value: null }, uNoise: { value: null }, uSunMap: { value: BLANK }, uHillShade: { value: BLANK }, uSunMat: { value: new T.Matrix4() }, uSun: { value: new T.Vector3(0, 1, 0) }, uSunCol: { value: new T.Vector3(1, 1, 1) }, uAmb: { value: new T.Vector3() }, uHor: { value: new T.Vector3() }, uGnd: { value: new T.Vector3() }, uHaze: { value: 1 }, uNight: { value: 0 }, uTime: { value: 0 }, uFlip: { value: 0 }, uClouds: { value: 1 }, uDeck: { value: 0 }, uFlat: { value: 1 }, uRich: { value: 0 } };
+  private cam = new T.PerspectiveCamera(38, 1, 3, 40000); private mirrorCam = new T.PerspectiveCamera(); private scene = new T.Scene(); private land = new T.Group(); private sky!: Sky; private clip?: Clipmap; private heights?: Land; private city?: T.Group; private river?: T.Mesh; private file!: Promise<Uint8Array>; private lights = new Map<string, Light>(); private deck!: T.Group; private puffs!: Clouds;
   private key = new T.DirectionalLight(); private fill = new T.HemisphereLight('#fff6e6', '#ffe2c4', 0); private rt!: T.WebGLRenderTarget; private mirror!: T.WebGLRenderTarget; private a!: T.WebGLRenderTarget; private b!: T.WebGLRenderTarget; private rays!: T.WebGLRenderTarget; private quad = new T.Camera(); private pass!: Record<'bright' | 'blur' | 'rays' | 'out', T.Mesh>;
-  private lit = ''; private sunKey = ''; private w = 2; private h = 2; scale = 1; lite: boolean; private slow: number[] = []; private poor = 0;
+  private lit = ''; private w = 2; private h = 2; private box = ''; scale = 1; lite: boolean; private slow: number[] = []; private poor = 0; private rest = 0; private was = 0; private fixed = false;
   private constructor(lite: boolean) { this.lite = lite; }
 
-  static async create(base: string, lite: boolean) {
-    const w = new World(lite); w.canvas.className = 'world';
+  /** Build what the window seat needs. Everything on the ground follows in `grow`, so the first picture comes as early as it can. */
+  static async create(base: string, lite: boolean, width = innerWidth, height = innerHeight) {
+    const w = new World(lite); w.canvas.className = 'world'; w.file = Land.file(base + 'world/height.bin'); w.file.catch(() => {});
     w.gl = new T.WebGLRenderer({ canvas: w.canvas, alpha: true, antialias: false, premultipliedAlpha: true, powerPreference: 'high-performance' });
     const g = w.gl, u = w.u; g.autoClear = true; g.setClearColor(0, 0); g.toneMapping = T.NoToneMapping; g.outputColorSpace = T.LinearSRGBColorSpace; g.shadowMap.enabled = true; g.shadowMap.type = T.PCFShadowMap;
-    u.uNoise.value = noiseTexture(); w.heights = await Land.load(base + 'world/height.png'); u.uHillShade.value = w.heights.shade;
-    w.sky = new Sky(g, u); u.uSky.value = w.sky.lut.texture; w.shadow = new SunShadow(g, u);
-    const plan = planCity(w.heights); await new Promise((r) => setTimeout(r)); w.city = buildCity(w.heights, plan, u, lite); w.clip = new Clipmap(w.heights, u, splats(g, lite ? 256 : 512), plan, lite ? 56 : 80);
-    w.mirror = new T.WebGLRenderTarget(2, 2, { type: T.HalfFloatType }); w.river = water(u, w.mirror.texture); w.deck = w.clouds(); w.puffs = new Clouds(g, u, lite);
-    w.plane = buildPlane(lite ? 2048 : 4096); w.air = new Air(w.plane, u); w.plane.group.add(w.air.group);
-    const k = w.key; k.castShadow = true; k.shadow.mapSize.set(2048, 2048); k.shadow.camera = new T.OrthographicCamera(-23, 23, 23, -23, 1, 120); k.shadow.normalBias = 0.05; k.shadow.bias = -0.0004; k.shadow.radius = 2.5;
-    w.land.add(w.clip.group, w.city, w.river, w.sky.dome, w.deck, w.puffs.mesh); w.scene.add(w.land, w.plane.group, k, k.target, w.fill); w.passes(); return w;
+    g.debug.checkShaderErrors = import.meta.env.DEV; // Asking for errors makes the page wait for the graphics driver.
+    u.uNoise.value = await ease(noiseTexture()); w.sky = new Sky(g, u); await breathe(); w.puffs = new Clouds(g, u, lite); await breathe();
+    w.plane = buildPlane(lite ? 2048 : 4096); await breathe(); w.air = new Air(w.plane, u); w.plane.group.add(w.air.group); w.deck = w.clouds();
+    const k = w.key, m = lite ? 1024 : 2048; k.castShadow = true; k.shadow.mapSize.set(m, m); k.shadow.camera = new T.OrthographicCamera(-23, 23, 23, -23, 1, 120); k.shadow.normalBias = 0.05; k.shadow.bias = -0.0004; k.shadow.radius = 2.5;
+    w.mirror = new T.WebGLRenderTarget(2, 2, { type: T.HalfFloatType }); w.land.add(w.sky.dome, w.deck, w.puffs.mesh); w.scene.add(w.land, w.plane.group, k, k.target, w.fill); w.passes(); w.view = 'seat'; w.size(width, height);
+    await ease(w.bake('seat')); await breathe(); w.light('seat'); await w.compile(); w.draw(0, true); await breathe(); w.gauge(width, height); w.open.add('seat'); return w;
+  }
+  /** Build the land and the city, then get every other view ready, a little at a time. */
+  async grow() {
+    const u = this.u, lite = this.lite, land = await ease(Land.load(await this.file)); if (this.over) return; const plan = await ease(planCity(land)), city = await ease(buildCity(land, plan, u, lite)); await breathe(); if (this.over) return;
+    const clip = new Clipmap(land, u, splats(this.gl, lite ? 256 : 512), plan, lite ? 56 : 80, 8, lite), river = water(u, this.mirror.texture); clip.group.visible = city.visible = river.visible = false; await breathe();
+    this.land.add(clip.group, city, river); Object.assign(this, { heights: land, clip, city, river }); await this.compile();
+    for (const v of ['hero', 'flight', 'rooms', 'city', 'depart', 'harbour', 'board'] as View[]) { if (!import.meta.env.DEV && ['city', 'depart', 'harbour'].includes(v)) continue; if (this.over) return; await ease(this.bake(v)); await breathe(); if (this.over) return; if (v === 'hero') { this.lit = ''; this.light(this.view); } if (v === 'board') await this.compile(true); this.probe(v); this.open.add(v); await breathe(); }
+  }
+  /** Stop for good and give the memory back. */
+  end() { this.over = true; this.open.clear(); this.gl.setAnimationLoop(null); this.gl.dispose(); this.gl.forceContextLoss(); }
+  private over = false;
+  /** Compile every shader in the background. `cut` is for the drawing-to-aircraft view, whose materials are sliced by a plane. */
+  private async compile(cut = false) {
+    const g = this.gl; if (cut) { const p = this.plane.draw.visible; this.plane.draw.visible = true; g.clippingPlanes = [new T.Plane(new T.Vector3(1, 0, 0), 0)]; const job = g.compileAsync(this.plane.group, this.cam, this.scene); g.clippingPlanes = []; this.plane.draw.visible = p; await job; return; }
+    await Promise.all([g.compileAsync(this.scene, this.cam), ...[...Object.values(this.pass), this.puffs.pass].map((m) => g.compileAsync(m, this.quad))]);
+  }
+  /** Draw a few pixels of a view that is not on screen, so its textures and shapes are already on the graphics chip when it appears. */
+  private probe(v: View) { const old = this.view; this.view = v; this.draw(0, true); this.view = old; }
+  /** Time a few full pictures and choose a sharpness this device can keep up with. Sets `scale` to 0 if none will do. */
+  private gauge(w: number, h: number) {
+    const top = Math.min(devicePixelRatio, this.lite ? TOP.lite : TOP.full), x = this.gl.getContext(), px = new Uint8Array(4); this.scale = 1 / top; this.size(w, h); let best = 1e9; const t0 = performance.now();
+    for (let i = 0; i < 14 && (i < 3 || performance.now() - t0 < 260); i++) { const t = performance.now(); this.draw(0); x.readPixels(0, 0, 1, 1, x.RGBA, x.UNSIGNED_BYTE, px); if (i) best = Math.min(best, performance.now() - t); }
+    this.scale = best > 70 ? 0 : this.lite ? clamp(Math.sqrt(9 / best) / top, 0.8 / top, 1) : 1; if (this.scale) this.size(w, h);
   }
   private clouds() {
     const g = new T.Group(); [[620, 5200, 0.1], [860, 7600, 0.34], [1080, 4300, 0.71]].forEach(([y, s, o], i) => {
@@ -84,30 +116,36 @@ export class World {
     };
   }
   size(w: number, h: number) {
-    const d = Math.min(devicePixelRatio, this.lite ? 1.25 : 1.75) * this.scale; this.w = Math.max(2, Math.round(w * d)); this.h = Math.max(2, Math.round(h * d)); this.gl.setPixelRatio(1); this.gl.setSize(this.w, this.h, false);
-    const H = { type: T.HalfFloatType }; for (const r of [this.rt, this.a, this.b, this.rays]) r?.dispose();
-    this.rt = new T.WebGLRenderTarget(this.w, this.h, { ...H, samples: this.lite ? 2 : 4, depthTexture: new T.DepthTexture(this.w, this.h, T.UnsignedIntType) });
-    const q = (k: number) => new T.WebGLRenderTarget(Math.ceil(this.w / k), Math.ceil(this.h / k), { ...H, depthBuffer: false }); this.a = q(4); this.b = q(4); this.rays = q(this.lite ? 4 : 3); this.mirror.setSize(Math.ceil(this.w / 2), Math.ceil(this.h / 2)); this.puffs.size(this.w, this.h, this.scale);
+    const d = Math.min(devicePixelRatio, this.lite ? TOP.lite : TOP.full) * (this.scale || 0.5), W = Math.max(2, Math.round(w * d)), H = Math.max(2, Math.round(h * d)); if (this.box === W + 'x' + H) return; this.box = W + 'x' + H; this.w = W; this.h = H; this.gl.setPixelRatio(1); this.gl.setSize(W, H, false);
+    const o = { type: T.HalfFloatType }; this.rt?.depthTexture?.dispose(); for (const r of [this.rt, this.a, this.b, this.rays]) r?.dispose();
+    this.rt = new T.WebGLRenderTarget(W, H, { ...o, samples: this.lite ? 2 : 4, depthTexture: new T.DepthTexture(W, H, T.UnsignedIntType) });
+    const q = (k: number) => new T.WebGLRenderTarget(Math.ceil(W / k), Math.ceil(H / k), { ...o, depthBuffer: false }), m = this.lite ? 3 : 2; this.a = q(4); this.b = q(4); this.rays = q(this.lite ? 4 : 3); this.mirror.setSize(Math.ceil(W / m), Math.ceil(H / m)); this.puffs.size(W, H, this.lite ? Math.min(1, d / 1.25) : this.scale);
   }
-  /** Relight for a view. Called early, while nothing is on screen, so the change never causes a stutter. */
-  light(v: View) {
-    if (this.lit === v) return; const sun = SUNS[v].slice(0, 4).join() + (RICH[v] ?? 0); if (this.lit && sun === this.sunKey) { this.lit = v; this.u.uClouds.value = SUNS[v][5]; return; } this.sunKey = sun; this.city.getObjectByName('tower')!.visible = !['depart', 'harbour', 'rooms'].includes(v); this.lit = v; const [el, az, haze, night, , cl] = SUNS[v]; this.u.uHaze.value = haze; this.u.uNight.value = night; this.u.uClouds.value = cl; this.u.uRich.value = RICH[v] ?? 0;
-    this.sky.set(el, az); this.heights.castShadows(this.u.uSun.value); this.shadow.draw(this.city, this.u.uSun.value); this.scene.environment = this.sky.env!.texture;
-    const c = this.u.uSunCol.value as T.Vector3; this.key.color.setRGB(c.x, c.y, c.z); this.key.intensity = Math.PI;
+  /** Work out the light for a view: sky, reflections, and the shadows of hills and towers. Views under the same sun share it. */
+  private *bake(v: View): Job<Light> {
+    const [el, az, haze, night] = SUNS[v], key = this.key4(v), u = this.u, names = ['uSky', 'uSun', 'uSunCol', 'uAmb', 'uHor', 'uGnd', 'uFlip', 'uHaze', 'uNight', 'uRich'], keep = names.map((k) => u[k].value); let l = this.lights.get(key);
+    if (!l) { u.uHaze.value = haze; u.uNight.value = night; u.uRich.value = RICH[v] ?? 0; l = { sky: this.sky.bake(el, az) }; names.forEach((k, i) => { u[k].value = keep[i]; }); this.lights.set(key, l); yield; }
+    if (this.heights && this.city && !l.hills && v !== 'board') { const hills = yield* this.heights.shadows(l.sky.sun, this.lite ? 2 : 1); yield; const t = this.city.getObjectByName('tower')!, on = t.visible, seen = this.city.visible; t.visible = !NO_TOWER.includes(v); this.city.visible = true; Object.assign(l, sunShadow(this.gl, this.city, l.sky.sun, u, this.lite ? 1024 : 2048), { hills }); t.visible = on; this.city.visible = seen; }
+    return l;
   }
-  /** Do the slow part of relighting ahead of time. */
-  warm(v: View) { const [el, az] = SUNS[v]; this.heights.castShadows(new T.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)), false); }
+  private key4 = (v: View) => SUNS[v].slice(0, 4).join() + (RICH[v] ?? 0);
+  /** Light the scene for a view. Quick, because the work was done in `bake`. */
+  private light(v: View) {
+    if (this.lit === v) return; this.lit = v; const u = this.u, [, , haze, night, , cl] = SUNS[v], l = this.lights.get(this.key4(v)) ?? run(this.bake(v)), q = l.sky;
+    Object.entries({ uSky: q.sky, uSun: q.sun, uSunCol: q.col, uAmb: q.amb, uHor: q.hor, uGnd: q.gnd, uHaze: haze, uNight: night, uClouds: cl, uRich: RICH[v] ?? 0, uHillShade: l.hills ?? BLANK, uSunMap: l.map ?? BLANK }).forEach(([k, x]) => { u[k].value = x; }); if (l.mat) u.uSunMat.value = l.mat;
+    const t = this.city?.getObjectByName('tower'); if (t) t.visible = !NO_TOWER.includes(v); this.scene.environment = q.env; this.key.color.setRGB(q.col.x, q.col.y, q.col.z); this.key.intensity = Math.PI;
+  }
   private pose(dt: number) {
-    const c = this.cam, p = this.plane, g = p.group, port = this.w / this.h < 0.8, t = this.time; let boost = 0, trail = 0, reveal = 1, white = 0, sh = 0, deck = 0, beam: number | null = null; c.up.set(0, 1, 0); g.visible = true; g.scale.setScalar(1);
+    const c = this.cam, p = this.plane, g = p.group, port = this.w / this.h < 0.8, t = this.time; let boost = 0, trail = 0, reveal = 1, white = 0, sh = 0, deck = 0, lift = 0, beam: number | null = null; c.up.set(0, 1, 0); g.visible = true; g.scale.setScalar(1);
     const aim = (x: number, y: number, z: number) => c.lookAt(x, y, z), put = (x: number, y: number, z: number, hx: number, hy: number, hz: number, roll: number) => { g.position.set(x, y, z); g.up.set(0, 1, 0); g.lookAt(x + hx, y + hy, z + hz); g.rotateZ(roll); };
     if (this.view === 'hero') {
       const h = this.hero, s = h.scroll; c.fov = port ? 56 : 38; c.near = 4; c.position.set(-40 + h.px * 16 + (1 - h.open) * 60, 118 + s * 210 - h.py * 8 + (1 - h.open) * 40, 1170 + s * 60 + (1 - h.open) * 190); aim((port ? 250 : 40) + h.px * 40, port ? 330 : 196 - s * 60, -500);
       put(port ? -26 : -2 + s * 90, (port ? 137 : 155) + Math.sin(t * 0.5) * 1.1 + s * 230, port ? 985 : 1022 - s * 60, 0.86, 0.13, -0.62, -0.2 + Math.sin(t * 0.37) * 0.03); trail = 0.3;
-      white = this.mist;
+      white = this.mist; lift = h.lift;
     } else if (this.view === 'seat') {
       // At the window behind the wing, looking out to the left of the aircraft with the sun just off to the right.
       const s = this.seat, look = 0.13 - 0.78, sway = Math.sin(t * 0.31) * 0.012 + Math.sin(t * 0.83) * 0.004; c.fov = port ? 46 : 40; c.near = 0.25; c.position.set(t * 60, 3700 + Math.sin(t * 0.6) * 1.5, t * -20); g.rotation.set(0, -look, 0, 'YXZ'); g.rotateX(-0.035); g.rotateZ(sway + 0.03);
-      g.position.set(0, 0, 0); g.updateMatrixWorld(); g.position.copy(c.position).sub(new T.Vector3(2.16, 2 - s.push * 1.3, -6.4 + s.py * 0.05).applyQuaternion(g.quaternion)); const v = new T.Vector3(1, -0.07 - s.py * 0.012, 0.075 - s.turn * 0.115 + s.px * 0.02).applyQuaternion(g.quaternion); v.y = -0.075 - s.py * 0.01; aim(c.position.x + v.x, c.position.y + v.y, c.position.z + v.z); white = this.mist;
+      g.position.set(0, 0, 0); g.updateMatrixWorld(); g.position.copy(c.position).sub(new T.Vector3(2.16, 2 - s.push * 1.3, -6.4 + s.py * 0.05).applyQuaternion(g.quaternion)); const v = new T.Vector3(1, -0.07 - s.py * 0.012, 0.075 - s.turn * 0.115 + s.px * 0.02).applyQuaternion(g.quaternion); v.y = -0.075 - s.py * 0.01; aim(c.position.x + v.x, c.position.y + v.y, c.position.z + v.z); white = this.mist; lift = s.lift;
     } else if (this.view === 'flight') {
       const f = this.fly; c.fov = 26; c.near = 20; const z = lerp(8300, 330, f.ground), x = lerp(-1500, 300, f.ground); c.position.set(x, 1980, z); c.up.set(0, 0, -1); aim(x, 0, z);
       const vh = 2 * 100 * Math.tan(0.2269), fit = Math.min(1, (vh * (this.w / this.h) * 1.12) / 36), s = f.size * fit * 0.98; g.position.set(x + f.x * vh * 0.5 * (this.w / this.h), 1880, z - f.y * vh * 0.5); g.rotation.set(f.pitch, Math.PI + f.yaw, f.roll, 'YXZ'); g.scale.setScalar(s); g.visible = f.plane > 0;
@@ -119,7 +157,7 @@ export class World {
     } else if (this.view === 'city') { c.fov = 40; c.position.set(150, 205, 1080); aim(TOWER.x - 70, 218, 60); g.visible = false; }
     else if (this.view === 'depart') { c.fov = 40; c.position.set(-300, 640, 2500); aim(-640, 560, -2600); put(-318, 658, 2388, -0.42, 0.26, -0.8, 0.12); trail = 0.4; }
     else { c.fov = 30; c.position.set(-1250, 70, 640); aim(200, 170, -560); g.visible = false; }
-    c.aspect = this.w / this.h; c.far = 40000; c.updateProjectionMatrix(); c.updateMatrixWorld(); g.updateMatrixWorld(); for (const f of p.fans) f.rotation.z -= dt * 9;
+    c.aspect = this.w / this.h; c.far = 40000; c.updateProjectionMatrix(); if (lift) { c.projectionMatrix.elements[9] -= 2 * lift; c.projectionMatrixInverse.copy(c.projectionMatrix).invert(); } c.updateMatrixWorld(); g.updateMatrixWorld(); for (const f of p.fans) f.rotation.z -= dt * 9;
     const s = this.u.uSun.value as T.Vector3; this.key.target.position.copy(g.position); this.key.position.copy(g.position).addScaledVector(this.view === 'board' ? new T.Vector3(-0.35, 0.75, 0.56).normalize() : s, 60 * g.scale.x); const sc = this.key.shadow.camera, k = 23 * g.scale.x; sc.left = sc.bottom = -k; sc.right = sc.top = k; sc.far = 120 * g.scale.x; sc.updateProjectionMatrix(); this.key.target.updateMatrixWorld();
     this.air.vortex.uniforms.uAmt.value = trail; this.air.cone.uniforms.uAmt.value = boost; this.air.jet.uniforms.uAmt.value = clamp(boost * 1.3); this.air.group.visible = trail > 0 || boost > 0; (this.air.vortex.uniforms.uCurl.value as T.Vector2).set(this.view === 'hero' ? 0.05 : this.fly.roll * 0.1, this.view === 'hero' ? -0.03 : 0); this.u.uDeck.value = deck; this.deck.visible = this.view === 'flight'; this.deck.position.set(c.position.x, 0, c.position.z);
     // The board view is cut in two by a plane through the eye: finished aircraft on one side, drawing on the other.
@@ -128,25 +166,40 @@ export class World {
     else if (p.mats[0].clippingPlanes?.length) for (const m of p.mats) m.clippingPlanes = [];
     return { reveal, white, sh };
   }
-  render(dt: number) {
-    this.time += dt; this.u.uTime.value = this.time; this.light(this.view); const { reveal, white, sh } = this.pose(dt), g = this.gl, c = this.cam, U = (m: T.Mesh) => (m.material as T.ShaderMaterial).uniforms, s = this.u.uSun.value as T.Vector3;
-    const world = reveal > 0, air = this.view === 'seat'; this.land.visible = world; for (const o of [this.clip.group, this.city, this.river]) o.visible = !air; if (world && !air) this.clip.update(c.position); this.puffs.draw(g, c, CLOUDS[this.view] ?? null); this.u.uFlat.value = CLOUDS[this.view] ? 0 : 1;
-    const reflect = world && !air && this.view !== 'flight' && this.view !== 'rooms' && !(this.lite && this.view === 'hero' && this.scale < 0.7); (this.river.material as T.ShaderMaterial).uniforms.uMirrorOn.value = reflect ? 1 : 0; (this.river.material as T.ShaderMaterial).uniforms.uRes.value.set(this.w, this.h);
+  render(dt: number) { this.time += dt; this.light(this.view); this.draw(dt); }
+  /** Limit drawing to a part of every buffer. */
+  private trim(f: { x: number; y: number; w: number; h: number } | null, tiny: boolean) {
+    const box = (W: number, H: number) => { if (tiny) return [0, 0, Math.min(W, 6), Math.min(H, 6)]; const x = Math.floor(f!.x * W), y = Math.floor(f!.y * H); return [x, y, Math.ceil((f!.x + f!.w) * W) - x, Math.ceil((f!.y + f!.h) * H) - y]; }, on = tiny || !!f;
+    for (const t of [this.rt, this.a, this.b, this.rays, this.mirror, this.puffs.rt]) { t.scissorTest = on; if (on) t.scissor.set(...(box(t.width, t.height) as [number, number, number, number])); }
+    this.gl.setScissorTest(on); if (on) this.gl.setScissor(...(box(this.w, this.h) as [number, number, number, number]));
+  }
+  private draw(dt: number, tiny = false) {
+    this.u.uTime.value = this.time; const p = this.pose(dt), { white, sh } = p, reveal = tiny && this.view !== 'board' ? 1 : p.reveal, g = this.gl, c = this.cam, U = (m: T.Mesh) => (m.material as T.ShaderMaterial).uniforms, s = this.u.uSun.value as T.Vector3; if (tiny) this.air.group.visible = true;
+    this.trim(this.view === 'seat' ? this.gap : null, tiny);
+    const world = reveal > 0, air = this.view === 'seat'; this.land.visible = world; for (const o of [this.clip?.group, this.city, this.river]) if (o) o.visible = !air; if (world && !air) this.clip?.update(c.position); this.puffs.draw(g, c, CLOUDS[this.view] ?? null); this.u.uFlat.value = CLOUDS[this.view] ? 0 : 1;
+    const reflect = world && !air && this.view !== 'flight' && this.view !== 'rooms' && !!this.river; if (this.river) { (this.river.material as T.ShaderMaterial).uniforms.uMirrorOn.value = reflect ? 1 : 0; (this.river.material as T.ShaderMaterial).uniforms.uRes.value.set(this.w, this.h); }
     if (reflect) {
       const m = this.mirrorCam, f = new T.Matrix4().makeScale(1, -1, 1), sides: [T.Material, T.Side][] = []; m.projectionMatrix.copy(c.projectionMatrix); m.projectionMatrixInverse.copy(c.projectionMatrixInverse); m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false; m.matrixWorldInverse.multiplyMatrices(c.matrixWorldInverse, f); m.matrixWorld.multiplyMatrices(f, c.matrixWorld);
       this.land.traverse((o) => { const k = (o as T.Mesh).material as T.Material; if (k && k.side !== T.DoubleSide && !sides.some((q) => q[0] === k)) { sides.push([k, k.side]); k.side = k.side === T.FrontSide ? T.BackSide : T.FrontSide; } });
-      this.u.uFlip.value = this.u.uFlat.value = 1; this.river.visible = false; const v = this.plane.group.visible, pv = this.puffs.mesh.visible; this.puffs.mesh.visible = false; this.plane.group.visible = false; g.setRenderTarget(this.mirror); g.render(this.scene, m); this.plane.group.visible = v; this.puffs.mesh.visible = pv; this.river.visible = true; this.u.uFlip.value = 0; this.u.uFlat.value = CLOUDS[this.view] ? 0 : 1; for (const [k, q] of sides) k.side = q;
+      this.u.uFlip.value = this.u.uFlat.value = 1; this.river!.visible = false; const v = this.plane.group.visible, pv = this.puffs.mesh.visible; this.puffs.mesh.visible = false; this.plane.group.visible = false; g.setRenderTarget(this.mirror); g.render(this.scene, m); this.plane.group.visible = v; this.puffs.mesh.visible = pv; this.river!.visible = true; this.u.uFlip.value = 0; this.u.uFlat.value = CLOUDS[this.view] ? 0 : 1; for (const [k, q] of sides) k.side = q;
     }
     g.setRenderTarget(this.rt); g.render(this.scene, c);
-    const run = (m: T.Mesh, to: T.WebGLRenderTarget | null) => { g.setRenderTarget(to); g.render(m, this.quad); }, { bright, blur, rays, out } = this.pass;
-    U(bright).t.value = this.rt.texture; run(bright, this.a); for (const k of [1, 2.4]) { U(blur).t.value = this.a.texture; U(blur).d.value.set(k / this.a.width, 0); run(blur, this.b); U(blur).t.value = this.b.texture; U(blur).d.value.set(0, k / this.a.height); run(blur, this.a); }
-    const q = s.clone().multiplyScalar(30000).add(c.position).project(c), on = world && q.z < 1 && s.dot(c.getWorldDirection(new T.Vector3())) > 0.2 && this.view !== 'flight', r = U(rays); r.t.value = this.rt.texture; r.z.value = this.rt.depthTexture; r.s.value.set(q.x * 0.5 + 0.5, q.y * 0.5 + 0.5); r.asp.value = this.w / this.h; r.on.value = on ? 1 : 0; run(rays, this.rays);
-    const o = U(out); o.t.value = this.rt.texture; o.r.value = this.rays.texture; o.b.value = this.a.texture; o.ex.value = SUNS[this.view][4]; o.reveal.value = reveal; o.white.value = white; o.time.value = this.time; o.rayAmt.value = this.view === 'hero' ? 0.6 : 0.85; o.tone.value = RICH[this.view] ?? 0; const fog = air || this.view === 'hero'; o.over.value = fog ? 1 : 0; o.page.value.set(...(fog ? [0.87, 0.835, 0.775] : [0.9569, 0.9725, 0.9451])); if (fog) o.white.value = this.mist; this.scene.environmentIntensity = air ? 0.75 : 1; this.fill.intensity = air ? 1.15 : this.view === 'hero' ? 0.3 : 0; o.asp.value = this.w / this.h; o.sh.value = sh; o.so.value.set(0.05 * this.fly.size, -0.09 * this.fly.size).multiplyScalar(this.view === 'flight' ? 1 + reveal * 0.6 : 0); run(out, null);
+    const pass = (m: T.Mesh, to: T.WebGLRenderTarget | null) => { g.setRenderTarget(to); g.render(m, this.quad); }, { bright, blur, rays, out } = this.pass;
+    U(bright).t.value = this.rt.texture; pass(bright, this.a); for (const k of [1, 2.4]) { U(blur).t.value = this.a.texture; U(blur).d.value.set(k / this.a.width, 0); pass(blur, this.b); U(blur).t.value = this.b.texture; U(blur).d.value.set(0, k / this.a.height); pass(blur, this.a); }
+    const q = s.clone().multiplyScalar(30000).add(c.position).project(c), on = world && q.z < 1 && s.dot(c.getWorldDirection(new T.Vector3())) > 0.2 && this.view !== 'flight', r = U(rays); r.t.value = this.rt.texture; r.z.value = this.rt.depthTexture; r.s.value.set(q.x * 0.5 + 0.5, q.y * 0.5 + 0.5); r.asp.value = this.w / this.h; r.on.value = on ? 1 : 0; pass(rays, this.rays); if (on && this.lite) { U(blur).t.value = this.rays.texture; U(blur).d.value.set(1 / this.a.width, 0); pass(blur, this.b); U(blur).t.value = this.b.texture; U(blur).d.value.set(0, 1 / this.a.height); pass(blur, this.rays); }
+    const o = U(out); o.t.value = this.rt.texture; o.r.value = this.rays.texture; o.b.value = this.a.texture; o.ex.value = SUNS[this.view][4]; o.reveal.value = reveal; o.white.value = white; o.time.value = this.time; o.rayAmt.value = this.view === 'hero' ? 0.6 : 0.85; o.tone.value = RICH[this.view] ?? 0; const fog = air || this.view === 'hero'; o.over.value = fog ? 1 : 0; o.page.value.set(...(fog ? [0.87, 0.835, 0.775] : [0.9569, 0.9725, 0.9451])); if (fog) o.white.value = this.mist; this.scene.environmentIntensity = air ? 0.75 : 1; this.fill.intensity = air ? 1.15 : this.view === 'hero' ? 0.3 : 0; o.asp.value = this.w / this.h; o.sh.value = sh; o.so.value.set(0.05 * this.fly.size, -0.09 * this.fly.size).multiplyScalar(this.view === 'flight' ? 1 + reveal * 0.6 : 0); if (!tiny) pass(out, null);
   }
-  /** Drop the resolution when frames take too long, so weaker devices stay smooth. */
-  /** Lower the resolution until it runs smoothly. Returns true when even the lowest is too slow to be worth showing. */
+  /** Forget past timings, for example after the view changed. */
+  calm() { this.slow = []; this.rest = 12; }
+  /**
+   * Watch the time between frames and lower the sharpness until it runs smoothly. Call it before drawing, because changing
+   * the size empties the canvas. Returns true when even the lowest setting is too slow to be worth showing.
+   */
   tune(ms: number, w: number, h: number) {
-    this.slow.push(ms); const n = this.slow.length; if (n < 5 || (n < 45 && this.slow.reduce((a, b) => a + b, 0) < 1400)) return false; const m = this.slow.sort((a, b) => a - b)[n >> 1]; this.slow = [];
-    this.poor = m > (this.scale > 0.5 ? 180 : 75) ? this.poor + 1 : 0; if (m > 26 && this.scale > 0.5) { this.scale = Math.max(0.5, this.scale * (m > 60 ? 0.5 : 0.8)); this.size(w, h); } return this.poor > 1;
+    if (this.rest > 0) { this.rest -= Math.max(1, ms / 40); return false; } this.slow.push(ms); const n = this.slow.length; if (n < 5 || (n < 45 && this.slow.reduce((a, b) => a + b, 0) < 1400)) return false; const m = this.slow.sort((a, b) => a - b)[n >> 1]; this.slow = [];
+    const low = this.lite ? 0.8 / Math.min(devicePixelRatio, TOP.lite) : 0.5, bad = this.lite ? 42 : 75; this.poor = m > (this.scale > low ? 180 : bad) ? this.poor + 1 : 0; if (this.poor > 1) return true;
+    // A phone saving power shows 30 pictures a second however little there is to draw. Then sharpness is not the problem, so give it back.
+    if (this.was && !this.fixed && m > 26 && m < 36 && this.was < 36 && m > this.was * 0.93 && this.scale <= low + 0.01) { this.fixed = true; this.scale = Math.min(1, this.scale * 1.5); this.size(w, h); this.calm(); return false; }
+    if (m > (this.lite ? 22 : 26) && this.scale > low && !this.fixed) { this.was ||= m; this.scale = Math.max(low, this.scale * (m > 60 ? 0.5 : 0.8)); this.size(w, h); this.calm(); } return false;
   }
 }
