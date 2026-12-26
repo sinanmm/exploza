@@ -26,7 +26,7 @@ export class Sky {
         float f=pow(max(m,0.),6.)*.8+pow(max(m,0.),60.)*1.6; vec3 lit=uSunCol*(.35+f)+uAmb*.7+uHor*.25; float s=clamp((e2-e)*7.+.5,0.,1.);
         c=mix(c,lit*.95,ci*.55); c=mix(c,mix(lit*.42,lit*1.15,s),cu*.8*exp(-max(0.,.05-d.y)*30.)*uFlat); }
       c+=uSunCol*(60.*smoothstep(.99994,.99997,m)+1.2*pow(max(m,0.),1800.)+.18*pow(max(m,0.),120.));`}
-      gl_FragColor=vec4(c,0.); }`;
+      gl_FragColor=vec4(${env ? 'clamp(c,0.,60.)' : 'c'},0.); }`;
     const vert = 'varying vec3 vD; void main(){ vec4 w=modelMatrix*vec4(position,0.); vD=w.xyz; gl_Position=(projectionMatrix*vec4(mat3(viewMatrix)*w.xyz,1.)).xyww; }';
     const mk = (env: boolean) => new T.ShaderMaterial({ vertexShader: vert, fragmentShader: frag(env), uniforms: { ...u, uClouds: u.uClouds }, side: T.BackSide, depthWrite: false, blending: T.NoBlending });
     this.dome = new T.Mesh(new T.SphereGeometry(100, 48, 24), mk(false)); this.dome.frustumCulled = false; this.dome.renderOrder = 5;

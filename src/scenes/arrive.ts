@@ -12,7 +12,7 @@ export const landing = () => (still ? 0 : $('#top').getBoundingClientRect().top 
  */
 export function arrive() {
   if (still) return;
-  const glass = $('.glass'), shell = $('.shell'), shade = $('.shade'), shut = $('.shut'), cabin = $('.cabin'), cue = $('.cue'), view = $('.hero .view'), mark = $('.brand [data-art=mark]');
+  const glass = $('.pane'), shell = $('.shell'), shade = $('.shade'), shut = $('.shut'), cabin = $('.cabin'), cue = $('.cue'), view = $('.hero .view'), mark = $('.brand [data-art=mark]');
   glass.innerHTML = `<svg viewBox="0 0 886 836"><defs><mask id="wipe" maskUnits="userSpaceOnUse" x="0" y="-100" width="886" height="836"><path class="w" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1" fill="none" stroke="#fff" stroke-width="190" d="M668 410A248 256 0 1 1 676 218"/></mask></defs>
     <g class="em"><g mask="url(#wipe)"><path fill="#bbf725" d="${E_RING}"/></g><path class="p" fill="#f9f9f9" d="${PLANE}"/></g><g class="ls" fill="#f9f9f9">${LETTER_PATHS.map((d) => `<path d="${d}"/>`).join('')}</g></svg>`;
   const q = gsap.utils.selector(glass), hero = gsap.utils.toArray<HTMLElement>('.hero-text h1 .ln, .lede, .finder'), nav = $('.nav'), s = { mist: 0, push: 0, open: 0, turn: 0 };
@@ -36,7 +36,7 @@ export function arrive() {
       // The emblem waits on the glass until the frame has passed, then flies to the header.
       .fromTo(q('.em'), { x: 0, y: 0, scale: 1, svgOrigin: '0 0' }, { x, y, scale: to / k, duration: 2.5, ease: 'power3.inOut' }, 6.5)
       .to(s, { mist: 1, duration: 1.3, ease: 'power1.in' }, SWAP - 1.35).to('.aloft', { opacity: 0, duration: 0.9 }, SWAP - 0.4).to(s, { mist: 0, duration: 1.4, ease: 'power1.out' }, SWAP + 0.05).to(s, { open: 1, duration: 1.7, ease: 'power2.out' }, SWAP)
-      .fromTo('.scrim', { opacity: 0 }, { opacity: 1, duration: 1 }, SWAP + 0.2).fromTo('.wave', { yPercent: 100 }, { yPercent: 0, duration: 1.1, ease: 'power2.out' }, SWAP + 0.4)
+      .fromTo('.skip-in', { autoAlpha: 1 }, { autoAlpha: 0, duration: 0.5 }, SWAP - 0.6).fromTo('.scrim', { opacity: 0 }, { opacity: 1, duration: 1 }, SWAP + 0.2).fromTo('.wave', { yPercent: 100 }, { yPercent: 0, duration: 1.1, ease: 'power2.out' }, SWAP + 0.4)
       .fromTo(hero, { autoAlpha: 0, filter: 'blur(16px)', y: 28 }, { autoAlpha: 1, filter: 'blur(0px)', y: 0, duration: 0.8, stagger: 0.14, ease: 'power2.out' }, SWAP + 0.5)
       .fromTo(nav, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.6 }, SWAP + 0.9).fromTo(mark, { opacity: 0 }, { opacity: 1, duration: 0.01 }, 9.98).set(cabin, { autoAlpha: 0 }, 9.99).set({}, {}, 10);
     tl.progress(at || 0.0001).progress(at);

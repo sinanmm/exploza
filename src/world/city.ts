@@ -69,7 +69,7 @@ const FRAG = `${COMMON} varying vec3 vW,vN; flat varying vec3 vI; flat varying f
       vec3 rd=vec3(dot(v,T)/ww,v.y/fh,dot(v,-n)/6.5); float lit,cell=h21(id+s*13.); vec3 rm=room(g,rd,s,lit);
       float avg=mix(.12,.2+.5*step(.76,h21(vec2(floor(g.y),s*71.))),uNight); vec3 far=vec3(.68,.44,.24)*avg*(.55+.9*h21(floor(g/vec2(3.,2.))+s*9.)); vec3 in_=mix(rm*(lit*mix(.35,.9,uNight)+.05*uAmb),far*mix(.3,.72,uNight),lod);
       in_=mix(in_,vec3(.5,.42,.32)*(.06+.8*lit)*mix(.5,.9,uNight),step(.88,cell)*(1.-lod)*smoothstep(.0,.1,f.x));
-      vec3 nr=normalize(n+(T*(h21(id+3.)-.5)+vec3(0.,1.,0.)*(h21(id+5.)-.5))*.022*(1.-lod)), R=reflect(v,nr); float F=mix(.1,.24,step(.5,s))+.76*pow(1.-max(dot(-v,nr),0.),5.);
+      vec3 nr=normalize(n+(T*(h21(id+3.)-.5)+vec3(0.,1.,0.)*(h21(id+5.)-.5))*.022*(1.-lod)), R=reflect(v,nr); float F=mix(.1,.24,step(.5,s))+.76*pow(1.-clamp(dot(-v,nr),0.,1.),5.);
       vec3 tint=mix(vec3(.72,.95,.9),vec3(1.,.93,.82),step(.7,s)), refl=mix(skyLut(normalize(vec3(R.x,max(R.y,0.)+.015,R.z)))*mix(1.,.42,smoothstep(.03,-.05,R.y)),uGnd+ambient(-n)*.12,smoothstep(0.,-.4,R.y))*tint; refl+=uSunCol*tint*sh*18.*pow(max(dot(R,uSun),0.),900.);
       c=mix(body,mix(in_,refl,F),glass);
     }

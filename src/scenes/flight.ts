@@ -32,7 +32,6 @@ export function flight() {
       .to(sw, { width: wide, paddingRight: 20, background: 'rgba(249,249,249,0.14)', duration: 0.5, ease: 'power3.out' }, 6.95).to(rest2, { opacity: 1, duration: 0.35, stagger: 0.08 }, 7.1).to(lines, { opacity: 1, y: 0, duration: 0.7, stagger: 0.12, ease: 'power3.out' }, 7.05)
       .call(() => sw.setAttribute('aria-checked', 'true'), [], 8.5).set(sw, { clearProps: 'width,paddingRight,background' }, 8.6);
   };
-  sec.querySelector<HTMLElement>('.skip')!.onclick = finish;
   const watch = () => { const r = sec.getBoundingClientRect(); if (!tl && !done && r.top < innerHeight * 0.12 && r.bottom > innerHeight * 0.6) play(); if (r.bottom < innerHeight * 0.4) finish(); if (done) removeEventListener('scroll', watch); };
   addEventListener('scroll', watch, { passive: true });
 }
