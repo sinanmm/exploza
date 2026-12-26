@@ -1,6 +1,6 @@
 /** Everything an enquiry needs. Leave whatsapp empty ('') to hide the WhatsApp button. */
 export const contact = {
-  /** Digits only, with country code. Assumed to be the same as the phone number on the flyer. */
+  /** Digits only, with country code. Same as the phone number, confirmed by Exploza. */
   whatsapp: '919544884654',
   email: 'info@explozatravels.com',
 };
