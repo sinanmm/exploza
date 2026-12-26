@@ -1,6 +1,7 @@
 import gsap from 'gsap';
 import { contact, phases } from '../config';
 import { ready, still, world } from '../world/host';
+import { landing } from './arrive';
 
 const $ = <E extends HTMLElement>(s: string, r: ParentNode = document) => r.querySelector<E>(s)!, $$ = <E extends HTMLElement>(s: string, r: ParentNode = document) => [...r.querySelectorAll<E>(s)];
 export function openPhase(id: number) { for (const p of $$('.panel')) { const on = +p.dataset.phase! === id; p.classList.toggle('on', on); $('button', p).setAttribute('aria-expanded', String(on)); } }
@@ -33,8 +34,8 @@ export function page() {
   // Header, progress ring, hero camera.
   const nav = $('.nav'), ring = $('.ring'), hero = $('.hero'), secs = $$('.nav nav a').map((a) => [a, $(a.getAttribute('href')!)] as const); let crossed = false;
   const scroll = () => {
-    const y = scrollY, h = hero.offsetHeight; nav.classList.toggle('float', y > 60); const f = form.getBoundingClientRect(), covers = f.top < innerHeight - 20 && f.bottom > innerHeight - 90 && f.right > innerWidth - 90; ring.classList.toggle('show', y > h * 0.8 && !covers); ring.style.setProperty('--p', String(y / Math.max(1, document.documentElement.scrollHeight - innerHeight)));
-    if (world && !still) world.hero.scroll = Math.min(1, y / h); for (const [a, s] of secs) { const r = s.getBoundingClientRect(); a.classList.toggle('at', r.top < innerHeight * 0.5 && r.bottom > innerHeight * 0.5); }
+    const y = scrollY - landing(), h = hero.offsetHeight; nav.classList.toggle('float', y > 60); const f = form.getBoundingClientRect(), covers = f.top < innerHeight - 20 && f.bottom > innerHeight - 90 && f.right > innerWidth - 90; ring.classList.toggle('show', y > h * 0.8 && !covers); ring.style.setProperty('--p', String(Math.max(0, y) / Math.max(1, document.documentElement.scrollHeight - innerHeight - landing())));
+    if (world && !still) world.hero.scroll = Math.min(1, Math.max(0, y / h)); for (const [a, s] of secs) { const r = s.getBoundingClientRect(); a.classList.toggle('at', r.top < innerHeight * 0.5 && r.bottom > innerHeight * 0.5); }
     if (!still && !crossed && y > h * 0.22) { crossed = true; gsap.set('.crosser', { visibility: 'visible' }); gsap.fromTo('.crosser', { x: -120, y: 10 }, { x: innerWidth + 160, y: -innerWidth * 0.055, duration: 5, ease: 'none', onComplete: () => gsap.set('.crosser', { visibility: 'hidden' }) }); }
   }; addEventListener('scroll', scroll, { passive: true }); scroll();
 

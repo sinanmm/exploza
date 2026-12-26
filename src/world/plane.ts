@@ -95,6 +95,10 @@ export function buildPlane(px: number): Plane {
   add(loft(Array.from({ length: 13 }, (_, i) => { const q = i / 12, z = lerp(7.6, -4.6, q), k = Math.sin(q * Math.PI) ** 0.55; return Array.from({ length: 21 }, (_, j) => { const a = lerp(-1.95, 1.95, j / 20); return [Math.sin(a) * (1.75 + 0.62 * k), -Math.cos(a) * (1.75 + 0.55 * k) - 0.08, z] as V3; }); }), false, () => [0, 0], [4, 5]), mat({ color: WHITE }));
   const lg = new T.BufferGeometry(); lg.setAttribute('position', new T.Float32BufferAttribute(lines, 3)); const line = new T.LineBasicMaterial({ color: new T.Color(LIME), transparent: true, opacity: 0.8 }), ls = new T.LineSegments(lg, line); ls.renderOrder = 2; draw.add(ls); draw.visible = false;
   group.add(solid, draw);
+  // The mark on the cabin side of each winglet, where a passenger sees it.
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256; const cx = cv.getContext('2d')!; cx.scale(0.385, 0.385); cx.translate(-95, 25); cx.fillStyle = GREEN; cx.fill(new Path2D(E_RING)); cx.fillStyle = '#fff'; cx.fill(new Path2D(PLANE));
+  const tex = new T.CanvasTexture(cv); tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 8;
+  for (const s of [1, -1]) { const m = new T.Mesh(new T.PlaneGeometry(0.62, 0.62), mat({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })), n = new T.Vector3(-s * 0.977, 0.212, 0); m.position.set(s * 17.52, 2.18, -4.42).addScaledVector(n, 0.075); m.up.set(0, 1, 0); m.lookAt(m.position.clone().add(n)); solid.add(m); }
   return { group, solid, draw, fans, mats, line, tips: [new T.Vector3(17.7, 2.6, -5), new T.Vector3(-17.7, 2.6, -5)], jets: [new T.Vector3(5.75, -2.35, 2.2), new T.Vector3(-5.75, -2.35, 2.2)] };
 }
 

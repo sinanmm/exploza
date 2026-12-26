@@ -2,10 +2,15 @@
 export const COMMON = /* glsl */ `
 #define PI 3.14159265
 uniform sampler2D uSky, uNoise, uSunMap, uHillShade; uniform mat4 uSunMat;
-uniform vec3 uSun, uSunCol, uAmb, uHor, uGnd; uniform float uHaze, uNight, uTime, uFlip;
+uniform vec3 uSun, uSunCol, uAmb, uHor, uGnd; uniform float uHaze, uNight, uTime, uFlip, uRich;
 float h11(float p){ p=fract(p*.1031); p*=p+33.33; p*=p+p; return fract(p); }
 float h21(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
-vec3 skyLut(vec3 d){ float l=asin(clamp(d.y,-1.,1.)); return textureLod(uSky,vec2(atan(d.z,d.x)/(2.*PI)+.5,.5+.5*sign(l)*sqrt(abs(l)/(PI*.5))),0.).rgb; }
+// The scattered sky, graded to petrol blue overhead, turquoise lower down, sand at the horizon and peach towards the sun.
+vec3 skyLut(vec3 d){ float l=asin(clamp(d.y,-1.,1.)); vec3 c=textureLod(uSky,vec2(atan(d.z,d.x)/(2.*PI)+.5,.5+.5*sign(l)*sqrt(abs(l)/(PI*.5))),0.).rgb; if(uRich<=0.) return c;
+  // From the ground more of the frame is high sky, so the ramp is stretched to keep its brighter teal in view.
+  float y=max(d.y,0.)*mix(.52,1.,smoothstep(300.,3000.,cameraPosition.y)), s=.5+.5*dot(normalize(d.xz+1e-5),normalize(uSun.xz));
+  vec3 g=mix(vec3(.60,.62,.42),vec3(.115,.43,.47),smoothstep(0.,.055,y)); g=mix(g,vec3(.006,.215,.36),smoothstep(.035,.125,y)); g=mix(g,vec3(.001,.13,.235),smoothstep(.12,.27,y)); g=mix(g,vec3(.001,.048,.10),smoothstep(.24,.58,y));
+  float w=pow(s,9.)*(1.-smoothstep(.01,.13,y)); vec3 k=mix(vec3(dot(c,vec3(.3,.55,.15))),c,.9)*vec3(1.05,.90,.86); g=mix(g,k,w*.92); g=mix(g,vec3(.78,.52,.36),.40*pow(s,2.5)*(1.-smoothstep(.0,.15,y))*(1.-w)); return mix(c,g,uRich); }
 float fbmT(vec2 p){ return texture(uNoise,p).r*.55+texture(uNoise,p*2.13+.37).g*.28+texture(uNoise,p*4.7+.71).b*.17; }
 vec3 ambient(vec3 n){ vec2 s=normalize(uSun.xz); float k=.5+.5*dot(n.xz,s); return uAmb*(.5+.5*n.y)+uHor*k*k*.55+uGnd*(.5-.5*n.y); }
 // Air between the eye and the point: Rayleigh takes out blue first, Mie adds haze, both thin with height.

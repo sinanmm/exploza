@@ -11,35 +11,30 @@
 <meta property="og:type" content="website">
 <link rel="icon" href="./favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/src/style.css">
+<link rel="preload" as="image" href="./media/cabin-shut.webp" media="(min-width: 52.01rem)">
+<link rel="preload" as="image" href="./media/cabin-shut-s.webp" media="(max-width: 52rem)">
 <script>
-  // Decide on the opening before first paint, so the page never flashes behind it.
-  (function (d) {
-    var still = matchMedia('(prefers-reduced-motion: reduce)').matches, seen = false;
-    try { seen = localStorage.getItem('exploza-intro') === '1'; } catch (e) {}
-    if (location.search.indexOf('intro') > -1) seen = false;
-    d.classList.add('js'); if (still) d.classList.add('still');
-    if (!still && !seen && !location.hash) d.classList.add('opening');
-  })(document.documentElement);
+  // The cabin window needs script and motion. Without either, the page starts at the skyline.
+  document.documentElement.classList.add('js'); if (matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('still');
 </script>
 </head>
 <body>
-<a class="skip-link" href="#main">Skip to content</a>
-
-<div class="intro" aria-hidden="true"><div class="intro-art"></div></div>
-<button class="intro-skip pill glass" type="button">Skip</button>
+<a class="skip-link" href="#top">Skip to content</a>
 
 <header class="nav">
   <a class="brand" href="#top" aria-label="Exploza, back to top"><span data-art="mark"></span><span data-art="word"></span></a>
   <nav aria-label="Main">
     <a href="#phases">Phases</a><a href="#days">Six days</a><a href="#included">Included</a>
   </nav>
-  <a class="call" href="tel:+919544884654"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.500h3l1.5 4.5-2.2 1.700a13 13 0 0 0 6 6l1.7-2.2 4.5 1.500v3a2.5 2.5 0 0 1-2.7 2.500A17 17 0 0 1 3.5 6.2 2.5 2.5 0 0 1 6 3.500Z"/></svg><span>+91 95448 84654</span></a>
+  <a class="call" href="tel:+918089395242"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.500h3l1.5 4.5-2.2 1.700a13 13 0 0 0 6 6l1.7-2.2 4.5 1.500v3a2.5 2.5 0 0 1-2.7 2.500A17 17 0 0 1 3.5 6.2 2.5 2.5 0 0 1 6 3.500Z"/></svg><span>+91 80893 95242</span></a>
   <a class="pill lime" href="#enquire">Enquire</a>
 </header>
 
 <main id="main">
-<section class="hero" id="top">
-  <div class="view" data-view="hero" aria-hidden="true"><img src="./media/hero.webp" alt="" fetchpriority="high"></div>
+<div class="arrive">
+<i id="top"></i>
+<section class="hero">
+  <div class="view" data-view="hero" aria-hidden="true"><img src="./media/hero.webp" alt=""><img class="aloft" src="./media/seat.webp" alt=""></div>
   <div class="scrim" aria-hidden="true"></div>
   <div class="hero-text">
     <h1><span class="ln">Your seat to</span> <span class="ln">Canton Fair 2027</span></h1>
@@ -53,7 +48,19 @@
   </form>
   <svg class="wave" viewBox="0 0 1600 220" preserveAspectRatio="none" aria-hidden="true"><path d="M0 150C300 235 760 205 1130 105 1330 50 1480 30 1600 34V220H0Z"/></svg>
   <div class="crosser" aria-hidden="true"><span data-art="plane"></span></div>
+  <div class="cabin">
+    <div class="glass" aria-hidden="true"></div>
+    <div class="shell" aria-hidden="true">
+      <picture><source media="(max-width: 52rem)" srcset="./media/cabin-reveal-s.webp"><img class="reveal" src="./media/cabin-reveal.webp" alt=""></picture>
+      <picture><source media="(max-width: 52rem)" srcset="./media/cabin-shade-s.webp"><img class="shade" src="./media/cabin-shade.webp" alt=""></picture>
+      <picture><source media="(max-width: 52rem)" srcset="./media/cabin-open-s.webp"><img class="wall" src="./media/cabin-open.webp" alt=""></picture>
+      <picture><source media="(max-width: 52rem)" srcset="./media/cabin-shut-s.webp"><img class="wall shut" src="./media/cabin-shut.webp" alt="" fetchpriority="high"></picture>
+    </div>
+    <p class="cue" aria-hidden="true">Scroll</p>
+    <button class="skip-in pill glass-btn" type="button">Skip</button>
+  </div>
 </section>
+</div>
 
 <section class="phases" id="phases">
   <div class="wrap head">
@@ -154,7 +161,7 @@
   <div class="wrap desk">
     <div class="desk-text"><h2>Hold your seat</h2>
       <p>Tell us what you buy and how many of you are coming. Your message opens in WhatsApp or email, ready to send.</p>
-      <ul class="reach"><li><a href="tel:+919544884654">+91 95448 84654</a></li><li><a href="mailto:info@explozatravels.com">info@explozatravels.com</a></li><li><a href="https://www.explozatravels.com">www.explozatravels.com</a></li></ul></div>
+      <ul class="reach"><li><a href="tel:+918089395242">+91 80893 95242</a></li><li><a href="mailto:info@explozatravels.com">info@explozatravels.com</a></li><li><a href="https://www.explozatravels.com">www.explozatravels.com</a></li></ul></div>
     <form class="enquiry">
       <label>Your name<input name="name" autocomplete="name" required></label>
       <label>City<input name="city" autocomplete="address-level2"></label>

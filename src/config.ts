@@ -1,7 +1,7 @@
 /** Everything an enquiry needs. Leave whatsapp empty ('') to hide the WhatsApp button. */
 export const contact = {
   /** Digits only, with country code. Same as the phone number, confirmed by Exploza. */
-  whatsapp: '919544884654',
+  whatsapp: '918089395242',
   email: 'info@explozatravels.com',
 };
 

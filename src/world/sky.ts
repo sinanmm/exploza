@@ -18,13 +18,13 @@ export class Sky {
   private pmrem: T.PMREMGenerator; private cam = new T.Camera(); private envScene = new T.Scene(); env?: T.WebGLRenderTarget;
   constructor(private gl: T.WebGLRenderer, private u: Record<string, T.IUniform>) {
     this.pmrem = new T.PMREMGenerator(gl);
-    const frag = (env: boolean) => `${COMMON} varying vec3 vD; uniform float uClouds; void main(){ vec3 d=normalize(vD), c=skyLut(d); float m=dot(d,uSun);
+    const frag = (env: boolean) => `${COMMON} varying vec3 vD; uniform float uClouds, uFlat; void main(){ vec3 d=normalize(vD), c=skyLut(d); float m=dot(d,uSun);
       ${env ? 'c+=uSunCol*8.*smoothstep(.985,.999,m);' : `
       if(d.y>.004){ vec2 p=(cameraPosition.xz+d.xz*(5200./(d.y+.05)))/52000.; float a=fbmT(p*vec2(1.,2.3)+uTime*.0006), b=fbmT(p*3.1+a*.5);
         float ci=smoothstep(.5,.82,a*.7+b*.34)*smoothstep(.0,.16,d.y)*uClouds;
         vec2 q=(cameraPosition.xz+d.xz*(1500./(d.y+.03)))/21000.; float e=fbmT(q+uTime*.0009), e2=fbmT(q+normalize(uSun.xz)*.012); float cu=smoothstep(.53,.72,e)*smoothstep(.015,.09,d.y)*uClouds;
         float f=pow(max(m,0.),6.)*.8+pow(max(m,0.),60.)*1.6; vec3 lit=uSunCol*(.35+f)+uAmb*.7+uHor*.25; float s=clamp((e2-e)*7.+.5,0.,1.);
-        c=mix(c,lit*.95,ci*.55); c=mix(c,mix(lit*.42,lit*1.15,s),cu*.8*exp(-max(0.,.05-d.y)*30.)); }
+        c=mix(c,lit*.95,ci*.55); c=mix(c,mix(lit*.42,lit*1.15,s),cu*.8*exp(-max(0.,.05-d.y)*30.)*uFlat); }
       c+=uSunCol*(60.*smoothstep(.99994,.99997,m)+1.2*pow(max(m,0.),1800.)+.18*pow(max(m,0.),120.));`}
       gl_FragColor=vec4(c,0.); }`;
     const vert = 'varying vec3 vD; void main(){ vec4 w=modelMatrix*vec4(position,0.); vD=w.xyz; gl_Position=(projectionMatrix*vec4(mat3(viewMatrix)*w.xyz,1.)).xyww; }';
