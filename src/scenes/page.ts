@@ -37,7 +37,7 @@ export function page() {
   form.onsubmit = (e) => {
     e.preventDefault(); const d = new FormData(form), p = phaseOf(pick), g = (k: string) => String(d.get(k) ?? '').trim();
     const text = [`Hello Exploza, I would like to join the Canton Fair 2027 tour.`, `Name: ${g('name')}`, g('city') && `City: ${g('city')}`, `I buy: ${g('goods')} (Phase ${p.id}, ${p.dates} 2027)`, `Travellers: ${g('who')}`, g('note')].filter(Boolean).join('\n');
-    if ((e.submitter as HTMLButtonElement | null)?.value === 'email' || !contact.whatsapp) location.href = `mailto:${contact.email}?subject=${encodeURIComponent('Canton Fair 2027 tour')}&body=${encodeURIComponent(text)}`; else Object.assign(document.createElement('a'), { href: `https://wa.me/${contact.whatsapp}?text=${encodeURIComponent(text)}`, target: '_blank', rel: 'noopener' }).click();
+    if ((e.submitter as HTMLButtonElement | null)?.value === 'email' || !contact.whatsapp) location.href = `mailto:${contact.email}?cc=${contact.copy}&subject=${encodeURIComponent('Canton Fair 2027 tour')}&body=${encodeURIComponent(text)}`; else Object.assign(document.createElement('a'), { href: `https://wa.me/${contact.whatsapp}?text=${encodeURIComponent(text)}`, target: '_blank', rel: 'noopener' }).click();
   };
 
   // The itinerary strip: drag it, swipe it, or use the arrow keys.

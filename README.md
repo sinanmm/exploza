@@ -16,7 +16,8 @@ npm run dev
 | What | Where |
 | --- | --- |
 | Text, itinerary, what is included | `index.html` |
-| WhatsApp number, email, phase dates and goods | `src/config.ts` |
+| WhatsApp number, the two email addresses enquiries go to, phase dates and goods | `src/config.ts` |
+| Email addresses shown on the page | `index.html` (enquiry section) |
 | Phone number shown on the page | `index.html` (header, phone menu with its WhatsApp link, and enquiry section) |
 | Colours and layout | `src/style.css` |
 | Logo (traced from the supplied PSD) | `src/art/logo.ts` |

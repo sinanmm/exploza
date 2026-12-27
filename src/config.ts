@@ -3,6 +3,8 @@ export const contact = {
   /** Digits only, with country code. Same as the phone number, confirmed by Exploza. */
   whatsapp: '918089395242',
   email: 'info@explozatravels.com',
+  /** Gets a copy of every enquiry sent by email. */
+  copy: 'explozajourney@gmail.com',
 };
 
 /** Fair phases, used by the finder in the hero and by the enquiry form. */
